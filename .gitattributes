@@ -1,0 +1,7 @@
+# JMeter 的 HTML 报告带一整套 vendored JS/CSS，不计入语言统计，避免仓库被识别成 JavaScript 项目
+benchmarks/cloud/**/report-*/** linguist-vendored
+benchmarks/cloud/**/report-*/** linguist-documentation
+*.js linguist-vendored
+*.css linguist-vendored
+*.jtl.gz binary
+*.txt.gz binary
