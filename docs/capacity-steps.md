@@ -72,7 +72,7 @@ bash scripts/capacity-prepare.sh
 | 第二台电脑连的网络 | 选哪个地址 |
 | --- | --- |
 | 和这台同一个 Wi-Fi | 名字里带 `WLAN` / `Wi-Fi` 的那个 |
-| 连的是手机热点 | `172.20.10.x` 这种（也是带 WLAN 的） |
+| 连的是手机热点 | `172.20.10.x` 这类热点网段（也是带 WLAN 的） |
 | 用网线直连同一个路由器 | 名字里带 `以太网` 且不是 `VMware` / `WSL` 的那个 |
 
 `VMware Network Adapter` 和 `vEthernet (WSL)` 是虚拟机网卡，**永远不要选**。

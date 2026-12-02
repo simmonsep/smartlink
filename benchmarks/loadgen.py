@@ -10,8 +10,8 @@ endpoint, so both machines produce interchangeable artefacts.
 
 Example on the second machine:
 
-    python loadgen.py http://10.17.152.23:18083/smartdemo 100 60 15 hot-warm-remote.jtl hot-warm-remote 302 \\
-        http://10.17.152.23:18083/actuator/prometheus
+    python loadgen.py http://<lan-ip>:18083/smartdemo 100 60 15 hot-warm-remote.jtl hot-warm-remote 302 \\
+        http://<lan-ip>:18083/actuator/prometheus
 """
 
 import csv
