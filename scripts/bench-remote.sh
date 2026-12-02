@@ -3,8 +3,8 @@
 #
 #   scripts/bench-remote.sh <targetHost> <shortCode> [threads...]
 #
-# Example (machine B, machine A is 10.17.152.23):
-#   bash bench-remote.sh 10.17.152.23 smartdemo123456 20 50 100 200
+# Example (machine B, machine A is <lan-ip>):
+#   bash bench-remote.sh <lan-ip> smartdemo123456 20 50 100 200
 #
 # Requirements on machine B: a JDK 21 (same as machine A) and the files benchmarks/LoadRunner.java and
 # scripts/bench-remote.sh. No other dependency, no build step.

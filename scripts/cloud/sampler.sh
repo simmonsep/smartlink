@@ -10,7 +10,7 @@ set -uo pipefail
 
 DURATION="${1:-600}"
 OUT="${2:-/opt/smartlink/results/metrics.csv}"
-APP_URL="${APP_URL:-http://172.23.196.81:8080}"
+APP_URL="${APP_URL:-http://localhost:8080}"
 INTERVAL="${INTERVAL:-2}"
 
 mkdir -p "$(dirname "${OUT}")"

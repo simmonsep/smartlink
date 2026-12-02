@@ -4,7 +4,7 @@
 #   bash capacity-driver.sh <host> <port> <shortCode> <outDir> [threads...]
 #
 # Example:
-#   bash capacity-driver.sh 172.23.196.81 8080 smartdemo1796206814 results 20 50 100 200 400
+#   bash capacity-driver.sh <server-private-ip> 8080 smartdemo1796206814 results 20 50 100 200 400
 #
 # Step 0 calibrates the generator itself against a nearly free endpoint; without that number the
 # capacity curve cannot be attributed to the server. Every step writes its own .jtl and an HTML
