@@ -1,0 +1,19 @@
+== services ==
+{"data":["urlshortener","jaeger-all-in-one"],"total":2,"limit":0,"offset":0,"errors":null}
+== latest traces ==
+--- trace e335cc83c632a7719569861fabea3851 (13 spans)
+    server    http get /{shortCode}                               parent=ROOT
+    producer  smartlink.url-clicks.v1 send           Apache Kafka parent=secured request
+    internal  security filterchain before                         parent=http get /{shortCode}
+    internal  secured request                                     parent=http get /{shortCode}
+    consumer  event.batch.persist                                 parent=smartlink.url-clicks.v1 send
+    internal  db.url.lookup                                       parent=secured request
+    internal  cache.url.get                                       parent=secured request
+    internal  cache.url.get                                       parent=secured request
+    client    set                                    Redis        parent=secured request
+    client    get                                    Redis        parent=cache.url.get
+    internal  security filterchain after                          parent=http get /{shortCode}
+    client    get                                    Redis        parent=cache.url.get
+    internal  authorize request                                   parent=security filterchain before
+
+UI: http://localhost:16686/search?service=urlshortener

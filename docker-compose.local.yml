@@ -1,0 +1,8 @@
+# Override for environments where the Docker build cannot download Maven dependencies.
+# Build the jar on the host first, then:
+#   docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile.jar

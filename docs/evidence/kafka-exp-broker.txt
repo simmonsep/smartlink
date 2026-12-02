@@ -1,0 +1,26 @@
+### A04 真实 Kafka 实验  2026-12-02T01:57:17Z
+code=exp1796176637
+
+===== 场景三：Broker 不可用 → 跳转照常、发送有界失败 → 恢复 =====
+Kafka 已停止
+跳转 302
+跳转 302
+跳转 302
+跳转 302
+跳转 302
+发送失败计数: 21
+发送失败日志:
+2026-12-02T01:57:26.439Z  WARN 1 --- [urlshortener] [ss-event-sender] [df9dcf680b980cc6026b543fa41a4172-748e6b0e5d3439fd] c.b.u.e.QueueingAccessEventPublisher     : kafka send rejected for event 2c252654-b04c-4698-bc98-dfa330523772: Send failed
+2026-12-02T01:57:28.441Z  WARN 1 --- [urlshortener] [ss-event-sender] [05169fa96fc5953f9a1d865053181b89-83d9e01d1368aadd] c.b.u.e.QueueingAccessEventPublisher     : kafka send rejected for event 99aeaa76-ad78-400e-b4ab-b69f4869338f: Send failed
+2026-12-02T01:57:30.443Z  WARN 1 --- [urlshortener] [ss-event-sender] [8b2a094b80df3feb6193e10d0431311f-ced9000fd2bdb2a7] c.b.u.e.QueueingAccessEventPublisher     : kafka send rejected for event 190c9bf4-bb0b-40d4-970d-9a0f33eceb81: Send failed
+统计接口（仍可用，标注积压未知）:
+{"shortCode":"bo1796176637","totalClicks":1,"clicksLast7Days":[{"date":"2026-12-02","count":1}],"topReferrers":[{"referrer":"direct","count":1}],"window":{"shortCode":"bo1796176637","from":"2026-12-01T01:57:31.864146898Z","to":"2026-12-02T01:57:31.864146898Z","granularity":"HOUR","pv":1,"series":[{"
+Kafka 已恢复
+恢复后跳转 302
+恢复后跳转 302
+恢复后跳转 302
+恢复后 PV: 4
+恢复后位点/lag:
+smartlink-stats smartlink.url-clicks.v1 0          160147          160147          0               consumer-smartlink-stats-1-5822a562-7808-4718-b616-d0fa24172851 /172.18.0.5     consumer-smartlink-stats-1
+smartlink-stats smartlink.url-clicks.v1 1          14              14              0               consumer-smartlink-stats-1-5822a562-7808-4718-b616-d0fa24172851 /172.18.0.5     consumer-smartlink-stats-1
+smartlink-stats smartlink.url-clicks.v1 2          10              10              0               consumer-smartlink-stats-2-012398f4-8165-40da-81ca-7d5b782f13f7 /172.18.0.5     consumer-smartlink-stats-2

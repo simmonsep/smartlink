@@ -1,0 +1,23 @@
+### A04 追加实验：永久性失败的消息（毒消息）
+时间: 2026-12-02T02:31:29Z
+
+== 修复前（基线：无限重试，永久失败卡死分区）==
+  投递 url_id 不存在的事件后：分区 1 offset 停在 3、log-end 4、lag 1，事件不进 DLT；
+  该分区之后的消息永远不会被消费 —— 证据见 git 历史（修复前版本）
+
+== 修复后：永久性失败被判定为不可重试，转 DLT 并推进位点 ==
+  位点/lag:
+    分区 0 offset 133 log-end 133 lag 0
+    分区 1 offset 5 log-end 5 lag 0
+    分区 2 offset 121 log-end 121 lag 0
+  毒消息是否进 DLT:
+1
+
+== 后续正常消息能否被消费（分区是否恢复）==
+    分区 0 offset 133 log-end 133 lag 0
+    分区 1 offset 5 log-end 5 lag 0
+    分区 2 offset 122 log-end 122 lag 0
+  正常事件是否落库:
+1
+  消费计数:
+    urlshortener_events_consumed_total{application="smartlink",result="stored"} 1.0

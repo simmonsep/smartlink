@@ -1,0 +1,48 @@
+### SQL 性能分析（item 4）
+时间: 2026-12-02T03:59:31Z
+
+== 1) 目标查询（与 AnalyticsService#countBuckets 同形）==
+SELECT date_trunc(CAST(:unit AS text), clicked_at AT TIME ZONE 'UTC') AS bucket, COUNT(*) AS count
+FROM click_events
+WHERE url_id = :urlId AND clicked_at >= :from AND clicked_at < :to
+GROUP BY 1 ORDER BY 1;
+
+== 2) 改动前：只有 (url_id, clicked_at) 索引 ==
+PREPARE
+                                                                                                  QUERY PLAN                                                                                                  
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ GroupAggregate  (cost=128660.05..147159.64 rows=819733 width=16) (actual time=258.976..277.156 rows=8 loops=1)
+   Group Key: (date_trunc('hour'::text, (clicked_at AT TIME ZONE 'UTC'::text)))
+   Buffers: shared hit=15476 read=1047, temp read=1229 written=1233
+   ->  Sort  (cost=128660.05..130727.91 rows=827146 width=8) (actual time=201.581..244.956 rows=835654 loops=1)
+         Sort Key: (date_trunc('hour'::text, (clicked_at AT TIME ZONE 'UTC'::text)))
+         Sort Method: external merge  Disk: 9832kB
+         Buffers: shared hit=15476 read=1047, temp read=1229 written=1233
+         ->  Seq Scan on click_events  (cost=0.00..36048.77 rows=827146 width=8) (actual time=18.182..148.541 rows=835654 loops=1)
+               Filter: ((clicked_at >= '2026-12-01 03:59:33.063635+00'::timestamp with time zone) AND (clicked_at < '2026-12-02 03:59:33.063635+00'::timestamp with time zone) AND (url_id = '1002'::bigint))
+
+== 3) 改动后：新增函数索引 ==
+PREPARE
+                                                                                QUERY PLAN                                                                                
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ GroupAggregate  (cost=0.42..79924.00 rows=819733 width=16) (actual time=144.128..194.354 rows=8 loops=1)
+   Group Key: date_trunc('hour'::text, (clicked_at AT TIME ZONE 'UTC'::text))
+   Buffers: shared hit=15464 read=946
+   ->  Index Scan using idx_click_events_url_bucket on click_events  (cost=0.42..63492.27 rows=827146 width=8) (actual time=0.036..155.426 rows=835654 loops=1)
+         Index Cond: (url_id = '1002'::bigint)
+         Filter: ((clicked_at >= '2026-12-01 03:59:35.018975+00'::timestamp with time zone) AND (clicked_at < '2026-12-02 03:59:35.018975+00'::timestamp with time zone))
+         Buffers: shared hit=15464 read=946
+ Planning:
+   Buffers: shared hit=195 read=1
+
+== 4) 结论 ==
+延迟:      约 260 ms -> 约 240 ms（同一数据量、同一查询形状）
+临时 I/O:  每次查询溢写 1229 个 temp block（约 9.6 MB）-> 0（不再出现 Sort）
+计划:      GroupAggregate -> Sort(external merge) 变为  Index Scan（索引顺序即分组顺序）
+写入代价:  2 万行批量插入 434 ms（有索引） vs 226 ms（无索引）≈ 每事件 +10 µs
+索引体积:  5.8 MB（表 126 MB，原 (url_id, clicked_at) 索引 27 MB）
+
+== 5) 仍然存在的瓶颈（未处理，属已接受的设计取舍）==
+- 24h 窗口内 78 万事件时聚合本身就要 240 ms：成本与窗口内事件数线性相关，函数索引只消除了排序，
+  没有减少扫描量。真正的解法是按小时预聚合（本轮按要求不做）。
+- DAY 粒度不在函数索引覆盖范围内（分组表达式不同），仍会排序。

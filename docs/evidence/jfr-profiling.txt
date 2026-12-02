@@ -1,0 +1,41 @@
+### JVM Profiling（JFR，item 6）
+时间: 2026-12-02T04:09:35Z
+
+== 录制方式 ==
+  独立实例，JAVA_TOOL_OPTIONS=-XX:StartFlightRecording=duration=150s,filename=/tmp/app.jfr,settings=profile
+  负载: LoadRunner 20 并发 / 60 s，打同一热短码
+
+== 负载与资源 ==
+  吞吐: 2369.7 req/s   p50=6ms p95=22ms p99=33ms   错误 0
+  容器 CPU: 2.64%   内存: 640 MiB
+
+== 采样热点（应用方法，按出现次数）==
+  RateLimitFilter.doFilterInternal      39
+  QueueingAccessEventPublisher.sendOne   28
+  UrlService.resolveLongUrl              21
+  UrlCacheService.get                    21
+  RateLimitFilter.applyBucket            21
+  QueueingAccessEventPublisher.drainLoop 20
+  UrlResolver.resolve                    17
+  BucketResolver.resolve                 15
+  UrlCacheService.read                   11
+  IpHashUtil.hash                        10
+
+== GC ==
+  103 s 内 622 次 GC 事件，单次暂停 4~5 ms → 约占 2.7% 墙钟时间
+
+== 分配热点 ==
+  byte[] 5614 / Object 1611 / ConcurrentHashMap 1518 / String 1480 / HashMap 1041 /
+  ArrayList 1014 / io.micrometer.common.KeyValues 504 / java.net.URL 501
+
+== 结论 ==
+1. 没有找到值得改的 CPU 热点：2369 req/s 时容器 CPU 只有 2.64%，GC 约占 2.7%，
+   执行采样里排前面的都是"等 Redis"而不是"算得快"。
+2. 跳转路径每个请求要打两次 Redis：一次读缓存，一次取 Bucket4j 的远端令牌桶。
+   这是延迟的主要来源，也是应用侧最热的两处代码（applyBucket / UrlCacheService.get）。
+3. 为什么没有优化它：把限流桶改成本地令牌会改变"配额在所有实例间共享"的语义
+   （多实例实验里已验证共享配额是正确行为之一），代价大于收益；真要降延迟，
+   方向是"合并两次 Redis 往返"或"改用 Lua 一次取回"，属于下一轮的设计题。
+4. 次要观察：Micrometer 的 KeyValues 分配（504 次采样）来自每次观测的标签构造，
+   目前标签基数受控（result/reason 等固定集合），不构成问题。
+5. 堆栈里的 spring-boot-loader / java.net.URL 属于 fat jar 类加载与启动期行为，不在请求路径上。

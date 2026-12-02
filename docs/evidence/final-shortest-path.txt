@@ -1,0 +1,62 @@
+### 最短演示路径复验（当前提交 5281c22）
+时间: 2026-12-02T02:20:57Z
+
+== 1) 造数（60 次访问 → PV 60，lag 0）==
+"totalClicks":60
+"pv":60
+"pv":0
+"pv":0
+
+== 2) 演示脚本 ==
+GET /demolink -> 302
+GET /nosuchkey -> 404
+GET /expirelink -> 410
+201 201 201 201 201 429 429 
+
+== 3) SQL 对账（接口 PV 与数据库计数一致）==
+alias=smartdemo1796178076
+sql pv = 60
+== 4) MCP 真实客户端（三个工具 + 负例）==
+client: @modelcontextprotocol/sdk (StreamableHTTPClientTransport)
+endpoint: http://localhost:8080/mcp
+
+===== 1. 连接与工具发现 =====
+serverInfo: {"name":"smartlink","version":"0.1.0"}
+tool: get_traffic_stats — Get total PV and a zero-filled UTC time series for a short link inside a window.
+  required: ["shortCode"]
+tool: get_short_link — Get the lifecycle of a short link: short code, creation time, expiry time and status.
+  required: ["shortCode"]
+tool: detect_traffic_anomaly — Compare a window with the immediately preceding equal window and return the rule verdict.
+  required: ["shortCode"]
+
+===== 2. 三个工具实调（所有者身份） =====
+
+call get_short_link -> isError=false
+  text: {"status":"ACTIVE","createdAt":"2026-12-02T02:11:07.513521Z","expiresAt":"none","shortCode":"finaldemo","totalClicks":12}
+
+call get_traffic_stats -> isError=false
+  text: {"shortCode":"finaldemo","from":"2026-12-01T02:21:44.193329165Z","to":"2026-12-02T02:21:44.193329165Z","granularity":"HOUR","pv":12,"series":[{"bucket":"2026-12-01T02:00:00Z","pv":0},{"bucket":"2026-12-01T03:00:00Z","pv":0},{"bucket":"2026-12-01T04:00:00Z","pv":0},{"bucket":"2026-12-01T05:00:00Z","pv":0},{"bucket":"2026-12-01T06:00:00Z","pv":0},{"bucket":"2026-12-01T07:00:00Z","pv":0},{"bucket":"2026-12-01T08:00:00Z","pv":0},{"bucket":"2026-12-01T09:00:00Z","pv":0},{"bucket":"2026-12-01T10:00:00Z","pv":0},{"bucket":"2026-12-01T11:00:00Z","pv":0},{"bucket":"2026-12-01T12:00:00Z","pv":0},{"bucke…(truncated, 1383 chars)
+
+call detect_traffic_anomaly -> isError=false
+  text: {"status":"INSUFFICIENT_DATA","direction":"STABLE","changeRatio":null,"threshold":0.5,"baselineMinPv":20,"current":{"from":"2026-12-01T02:21:44.213463681Z","to":"2026-12-02T02:21:44.213463681Z","pv":12},"baseline":{"from":"2026-11-30T02:21:44.213463681Z","to":"2026-12-01T02:21:44.213463681Z","pv":0},"note":"baseline window has 0 events, minimum is 20"}
+
+===== 3. 负例一：非法参数 =====
+call get_traffic_stats {"shortCode":"does-not-exist-at-all"} -> isError=true
+  text: Short URL not found: does-not-exist-at-all
+call get_traffic_stats {"shortCode":"finaldemo","granularity":"YEAR"} -> isError=true
+  text: granularity must be HOUR or DAY
+call detect_traffic_anomaly {"shortCode":"finaldemo","window":"tomorrow"} -> isError=true
+  text: Tool (detect_traffic_anomaly) input validation failed: Validation failed: JSON schema validation errors: [: property 'window' is not defined in the schema and the schema does not allow additional properties]
+
+===== 4. 负例二：非所有者访问 =====
+isError=true
+  text: You do not have access to this short URL's analytics
+
+===== 5. 负例三：缺少令牌 =====
+rejected as expected: Error: Streamable HTTP error: Error POSTing to endpoint: {"timestamp":"2026-12-02T02:21:44.296Z","status":401,"error":"Unauthorized","path":"/mcp"}
+
+== 5) AI 报告（DeepSeek 真实模型）==
+status  : INSUFFICIENT_DATA | provider: deepseek | 4872 ms
+facts   : pv=12 baseline=0 direction=STABLE
+summary : 最近24小时（2026-12-01T02:21:31Z 至 2026-12-02T02:21:31Z）该短链总PV为12，全部集中在最后一个小时桶 2026-12-02T02:00Z，其余24个桶均为0（E1）。前一等长窗口PV为0，因基线事件数低于最低要求20，异常判定为INSUFFICIENT_DATA、方向STABLE、changeRatio为null（E2、E3）。数据完整性正常，消费积压
+evidence: ['E1', 'E2', 'E3', 'E4']

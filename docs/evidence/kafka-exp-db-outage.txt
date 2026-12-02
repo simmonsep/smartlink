@@ -1,0 +1,29 @@
+### A04 真实 Kafka 实验  2026-12-02T01:44:40Z
+code=exp1796175880
+
+===== 场景二：数据库不可用 → 位点保留、lag 上升 → 恢复后追平 =====
+使用短码 dbout（缓存已预热，数据库停掉时跳转仍应 302）
+停库前 PV: 7
+PostgreSQL 已停止
+跳转 302
+跳转 302
+跳转 302
+跳转 302
+跳转 302
+故障期间位点/lag:
+smartlink-stats smartlink.url-clicks.v1 0          160142          160142          0               consumer-smartlink-stats-1-9b78a889-1ab7-4020-bf39-94049941f7c5 /172.18.0.5     consumer-smartlink-stats-1
+smartlink-stats smartlink.url-clicks.v1 1          9               14              5               consumer-smartlink-stats-1-9b78a889-1ab7-4020-bf39-94049941f7c5 /172.18.0.5     consumer-smartlink-stats-1
+smartlink-stats smartlink.url-clicks.v1 2          -               0               -               consumer-smartlink-stats-2-653fc652-5c35-4834-8cb4-d543d8fb09b4 /172.18.0.5     consumer-smartlink-stats-2
+故障期间统计接口:
+  analytics -> 503
+消费者错误日志:
+	Database dialect: PostgreSQLDialect
+	Database version: 16.16
+2026-12-02T01:45:23.457Z  WARN 1 --- [urlshortener] [nio-8080-exec-4] [4b3b989c751b66aadde827f15925aa73-44fb837d8d77fd7c] c.b.u.exception.GlobalExceptionHandler   : database unavailable on GET /api/v1/urls/dbout/analytics: CannotCreateTransactionException
+PostgreSQL 已恢复，等待追平
+恢复后位点/lag:
+smartlink-stats smartlink.url-clicks.v1 0          160142          160142          0               consumer-smartlink-stats-1-9b78a889-1ab7-4020-bf39-94049941f7c5 /172.18.0.5     consumer-smartlink-stats-1
+smartlink-stats smartlink.url-clicks.v1 1          14              14              0               consumer-smartlink-stats-1-9b78a889-1ab7-4020-bf39-94049941f7c5 /172.18.0.5     consumer-smartlink-stats-1
+smartlink-stats smartlink.url-clicks.v1 2          -               0               -               consumer-smartlink-stats-2-653fc652-5c35-4834-8cb4-d543d8fb09b4 /172.18.0.5     consumer-smartlink-stats-2
+恢复后 PV: 12
+恢复后 links.click_count: 12

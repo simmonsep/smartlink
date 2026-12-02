@@ -1,0 +1,15 @@
+### 单飞锁等待预算对照（2026-12-02）
+场景: 同一热短码缓存被清空后，30 并发 / 2 s 突发（scripts/bench.sh SCENARIOS=hot-rebuild）
+实例: 同一镜像，仅改 APP_CACHE_LOCK_WAIT；其余条件一致
+
+lock-wait    DB回源     锁超时降级  QPS        P95        P99       
+200ms        13           12               681.4      102ms      494ms     
+500ms        1            0                640.4      108ms      502ms     
+1s           1            0                685.8      108ms      459ms     
+2s           1            0                673.4      109ms      503ms     
+
+结论: 200ms 下 30 个线程有 12 个等不到锁而降级（受控回源），共 13 次数据库查询；
+      500ms 起回源塌缩为 1 次且无降级，继续加大没有额外收益，拐点在 500ms；
+      各档的 P95/P99 没有明显差异（等待者要么在锁内等，要么降级直读，时间成本相近）。
+
+原始数据: benchmarks/raw/hot-rebuild-lock{200ms,500ms,1s,2s}-30t.{jtl,txt,metrics}

@@ -1,0 +1,20 @@
+### A04 真实 Kafka 实验  2026-12-02T01:40:32Z
+code=exp1796175632
+
+===== 场景一：非法消息进入 DLT，且源位点在 DLT 写成功后才推进 =====
+投递前位点:
+smartlink-stats smartlink.url-clicks.v1 0          160142          160142          0               consumer-smartlink-stats-1-f1c57420-5805-492b-8c1d-d0d234b2bcc5 /172.18.0.5     consumer-smartlink-stats-1
+smartlink-stats smartlink.url-clicks.v1 1          1               1               0               consumer-smartlink-stats-1-f1c57420-5805-492b-8c1d-d0d234b2bcc5 /172.18.0.5     consumer-smartlink-stats-1
+smartlink-stats smartlink.url-clicks.v1 2          -               0               -               consumer-smartlink-stats-2-446b3b77-85f7-414e-83de-50512a281e5c /172.18.0.5     consumer-smartlink-stats-2
+DLT 内容:
+this-is-not-json
+投递后位点:
+smartlink-stats smartlink.url-clicks.v1 0          160142          160142          0               consumer-smartlink-stats-1-f1c57420-5805-492b-8c1d-d0d234b2bcc5 /172.18.0.5     consumer-smartlink-stats-1
+smartlink-stats smartlink.url-clicks.v1 1          2               2               0               consumer-smartlink-stats-1-f1c57420-5805-492b-8c1d-d0d234b2bcc5 /172.18.0.5     consumer-smartlink-stats-1
+smartlink-stats smartlink.url-clicks.v1 2          -               0               -               consumer-smartlink-stats-2-446b3b77-85f7-414e-83de-50512a281e5c /172.18.0.5     consumer-smartlink-stats-2
+消费计数:
+urlshortener_events_consumed_total{application="smartlink",result="dead_letter"} 2.0
+urlshortener_events_consumed_total{application="smartlink",result="stored"} 61.0
+应用日志:
+2026-12-02T01:40:35.959Z  WARN 1 --- [urlshortener] [ntainer#0-0-C-1] [                                                 ] c.b.u.event.ClickEventConsumer           : bad access event at smartlink.url-clicks.v1-1@1: Unrecognized token 'not': was expecting (JSON String, Number, Array, Object or token 'null', 'true' or 'false')
+2026-12-02T01:40:35.967Z  INFO 1 --- [urlshortener] [ntainer#0-0-C-1] [                                                 ] c.b.u.event.ClickEventConsumer           : moved bad record 1@1 to smartlink.url-clicks.v1.DLT (StreamReadException)

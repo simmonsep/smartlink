@@ -1,0 +1,144 @@
+spring:
+  application:
+    name: urlshortener
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5433}/${DB_NAME:urlshortener}
+    username: ${DB_USERNAME:urlshortener}
+    password: ${DB_PASSWORD:urlshortener}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: true
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      timeout: 300ms
+      connect-timeout: 300ms
+      lettuce:
+        shutdown-timeout: 100ms
+  # Producer/consumer details live in KafkaConfig: the typed String,String beans cannot be derived from
+  # the Boot auto-configuration, so only the connection settings are configured here.
+  ai:
+    # none -> the offline scripted model is used; deepseek -> the hosted model from the DeepSeek starter.
+    model:
+      chat: ${AI_PROVIDER:none}
+    deepseek:
+      api-key: ${DEEPSEEK_API_KEY:unset}
+      base-url: ${DEEPSEEK_BASE_URL:https://api.deepseek.com}
+      chat:
+        options:
+          model: ${AI_MODEL:deepseek-chat}
+          temperature: 0.2
+    mcp:
+      server:
+        name: smartlink
+        version: 0.1.0
+        protocol: STREAMABLE
+        type: SYNC
+        instructions: SmartLink read-only traffic analytics tools.
+        streamable-http:
+          mcp-endpoint: /mcp
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: ${KAFKA_CONSUMER_GROUP:smartlink-stats}
+
+server:
+  port: ${SERVER_PORT:8080}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      show-details: always
+  metrics:
+    tags:
+      application: smartlink
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+  tracing:
+    sampling:
+      probability: ${TRACE_SAMPLE_RATE:1.0}
+  # Boot 4 namespaces OTLP export under management.opentelemetry.* (management.otlp.tracing.* is Boot 3).
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_TRACES_ENDPOINT:http://localhost:4318/v1/traces}
+
+app:
+  base-url: ${APP_BASE_URL:http://localhost:8080}
+  ip-hash-pepper: ${IP_HASH_PEPPER:dev-only-pepper-change-me}
+  jwt:
+    secret: ${JWT_SECRET:dev-only-secret-key-please-override-in-prod-env-min-32-bytes!!}
+    expiration-ms: ${JWT_EXPIRATION_MS:3600000}
+  # Forwarding headers are only honoured for the listed proxy ranges. Empty means the connection source
+  # is used, so X-Forwarded-For cannot be used to escape a per-IP quota.
+  trusted-proxies: ${TRUSTED_PROXIES:}
+  rate-limit:
+    # bucket4j: smoothing token bucket (compare-and-swap on Redis, the historical behaviour)
+    # fixed-window: atomic Lua counter, same quota semantics, one round trip (see docs/evidence)
+    redirect-strategy: ${REDIRECT_STRATEGY:bucket4j}
+    anonymous-create:
+      capacity: 5
+      period: 1m
+    authenticated-create:
+      capacity: 30
+      period: 1m
+    redirect:
+      capacity: 100
+      period: 1m
+    login:
+      capacity: 5
+      period: 15m
+  cache:
+    default-ttl: 24h
+    # 500ms is the measured knee: at 200ms a 30-way cold burst left 12 threads timing out on the lock
+    # (13 database reads), at 500ms the burst collapsed into a single read with no fallback and the same
+    # P95/P99. See docs/evidence/lock-wait-sweep.txt.
+    lock-wait: 500ms
+    lock-lease: 2s
+    # Mutations (delete) must cover their commit with the same per-code lock: wait longer, fail visibly.
+    mutation-lock-wait: 2s
+    db-fallback-budget-per-second: 300
+  bloom:
+    expected-insertions: 200000
+    false-positive-rate: 0.01
+    rebuild-on-startup: true
+  create-rate-limit:
+    limit: 20
+    window: 1m
+  event:
+    topic: ${EVENT_TOPIC:smartlink.url-clicks.v1}
+    queue-capacity: 20000
+    send-batch-size: 200
+    consumer-auto-startup: ${EVENT_CONSUMER_AUTO_STARTUP:true}
+  stats:
+    max-range-days: 31
+    default-window-hours: 24
+    backlog-refresh: 5s
+  anomaly:
+    baseline-min-pv: 20
+    change-threshold: 0.5
+    window-hours: 24
+  ai:
+    # offline: deterministic scripted model (no credentials); deepseek: hosted model
+    mode: ${AI_MODE:offline}
+    model-id: ${AI_MODEL_ID:${AI_MODEL:deepseek-chat}}
+    timeout: ${AI_TIMEOUT:25s}
+    max-concurrency: ${AI_MAX_CONCURRENCY:2}
+
+logging:
+  level:
+    io.github.simmonsep.smartlink: DEBUG

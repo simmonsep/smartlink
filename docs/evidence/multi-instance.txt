@@ -1,0 +1,41 @@
+### 多实例验证  2026-12-02T02:42:08Z
+
+===== 0. 启动第二个实例（与主实例共享 PostgreSQL / Redis / Kafka） =====
+实例 B 健康: 200
+
+===== 1. 消费组：分区在两个实例之间的分配 =====
+  分区 0 offset 133 log-end 133 lag 0 consumer /172.18.0.5
+  分区 2 offset 135 log-end 135 lag 0 consumer /172.18.0.5
+  分区 1 offset 5 log-end 5 lag 0 consumer /172.18.0.9
+  不同消费者主机数: 2（第 8 列为消费者所在容器 IP）
+
+===== 2. 共享布隆：A 上创建的短码，B 上立刻可跳转 =====
+  A 创建 mi1796179326，立即在 B 上访问:
+    B 跳转 -> 302
+  B 的布隆查找计数: urlshortener_bloom_lookups_total{application="smartlink",result="maybe_present"} 1.0 
+
+===== 3. 共享配额：两个实例合计执行同一个匿名创建配额 =====
+  A/B 交替创建: 201 201 201 201 201 429 429   ← 5 次配额在两个实例之间共享，不是各 5 次
+
+===== 4. 共享锁：两个实例同时冷读同一个短码，只应产生一次数据库查询 =====
+  A 实例数据库查询增量: 1
+  B 实例数据库查询增量: 0
+  合计: 1  ← 锁在 Redis 中全局生效，跨实例只回源一次
+
+===== 5. 接管：杀掉实例 B，A 继续消费，lag 回落 =====
+  接管完成，剩余消费者主机数: 1
+    分区 0 offset 133 log-end 133 lag 0 host /172.18.0.5
+    分区 1 offset 5 log-end 5 lag 0 host /172.18.0.5
+    分区 2 offset 142 log-end 142 lag 0 host /172.18.0.5
+  再次产生访问后的位点/lag:
+    分区 0 offset 133 log-end 133 lag 0
+    分区 1 offset 5 log-end 5 lag 0
+    分区 2 offset 145 log-end 145 lag 0
+  事件落库总数: 10
+
+===== 6. 幂等复核：多实例 + 重投后同一短码的点击计数 =====
+  urls.click_count = 10
+  click_events 行数 = 10
+  （两者应相等：计数按实际插入行数增量，重投不重复计数）
+
+结论见 docs/verification.md 的多实例一节

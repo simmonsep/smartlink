@@ -1,0 +1,42 @@
+### 真实模型报告与 SQL 对账
+时间: 2026-12-02T02:48:40Z
+
+== 合成数据 ==
+  短码 ai1796179720（url_id=1047）
+  当前窗口注入 45 次访问，前一等长窗口注入 15 次
+
+== 模型报告（真实模型，原文）==
+  question      : 这个短链最近的流量有什么变化？可能是什么原因？
+  status        : INSUFFICIENT_DATA
+  model         : deepseek / deepseek-chat / 5214 ms
+  facts.pv      : 45
+  facts.baselinePv: 15
+  facts.direction: STABLE  changeRatio: None
+  summary       : 当前窗口总PV为45，基线窗口为15（E1、E2）。流量高度集中：24个小时桶中有23个为0，仅2026-12-02T01:00Z这一小时出现45次PV（E1）。异常判定因基线仅15次、低于20次的最小阈值而返回INSUFFICIENT_DATA，方向标记为STABLE，changeRatio为空（E3）。数据完整性正常，无消费延迟（E4）。因此无法确认这是真实增长还是单次突发；原因未经验证。
+  finding[0]   : 当前窗口总PV为45，分布在25个按小时划分的桶中（E1）。  <- ['E1']
+  finding[1]   : 基线窗口总PV为15（E2）。  <- ['E2']
+  finding[2]   : 流量几乎全部集中在2026-12-02T01:00Z这一个小时，该小时为45次PV，其余24个桶均为0（E1）。  <- ['E1']
+  finding[3]   : 异常检测返回INSUFFICIENT_DATA，方向为STABLE，changeRatio为null，因为基线只有15次事件，低于20次的最小阈值（E3）。  <- ['E3']
+  finding[4]   : 数据完整性正常：数据已知，延迟为0，消费积压为空（E4）。  <- ['E4']
+  finding[5]   : 可能原因（未验证）：单次分享或批量访问导致某一小时集中点击；也可能是爬虫或监控探测。证据中没有任何来源、引用方或用户代理数据，无法确认。  <- ['E1', 'E3']
+  limitation    : 基线窗口事件数15低于最小阈值20，无法计算变化率或得出异常结论（E3）。
+  limitation    : 证据仅含PV计数，没有来源、地域、设备或引用方数据，无法归因原因。
+  limitation    : 窗口仅24小时，且流量集中在单一小时，样本不足以判断趋势。
+  limitation    : findings 与 summary 是模型表述；数值与结论以 facts 和 evidence 为准
+  limitation    : PV = number of distinct persisted access events with from <= occurred_at < to (UTC), counted after idempotent consumer writes
+  limitation    : baseline window has 15 events, minimum is 20
+  evidence E1 (current_window): {'from': '2026-12-01T02:48:42.534234283Z', 'to': '2026-12-02T02:48:42.534234283Z', 'totalPv': 45}
+  evidence E2 (baseline_window): {'from': '2026-11-30T02:48:42.534234283Z', 'to': '2026-12-01T02:48:42.534234283Z', 'totalPv': 15}
+  evidence E3 (anomaly_rule): {'status': 'INSUFFICIENT_DATA', 'direction': 'STABLE', 'threshold': 0.5, 'baselineMinPv': 20}
+  evidence E4 (data_integrity): {'known': True, 'lag': 0}
+
+== 同一组数字的 SQL 复核 ==
+  当前窗口 PV（[now-24h, now)）: 45
+  基线窗口 PV（[now-48h, now-24h)）: 15
+  分桶总数（按小时求和应等于当前窗口 PV）: 45
+  非空小时桶数: 1
+  来源分布: https://twitter.com=37,https://news.example.com=23
+  links.click_count: 0  ← 本次事件是直接注入 SQL 的，未经过消费者，因此计数不由消费端维护；消费路径的计数正确性见 docs/evidence/kafka-exp-redelivery.txt
+
+== 结论 ==
+  服务端渲染的 facts 与上面的 SQL 应逐项相等；模型只负责叙述，不负责算数。

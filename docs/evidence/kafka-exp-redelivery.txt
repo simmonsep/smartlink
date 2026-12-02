@@ -1,0 +1,28 @@
+### A04 真实 Kafka 实验  2026-12-02T01:51:18Z
+code=exp1796176278
+
+===== 场景四：提交后、ACK 前中断 → Broker 重投 → PostgreSQL 去重 =====
+主实例已停止（保证只有一个消费者持有分区）
+持锁实例已启动（提交后不确认）
+短码 hold1796176297 url_id=1007 event_id=11111111-2222-3333-4444-555555555555
+中断前（数据已提交，位点未推进）:
+  events 行数: 1
+  links.click_count: 1
+  位点/lag:
+    smartlink-stats smartlink.url-clicks.v1 0          160142          160143          1               consumer-smartlink-stats-1-685ae12d-aa63-4a3d-b7a1-95f78f7771c4 /172.18.0.5     consumer-smartlink-stats-1
+    smartlink-stats smartlink.url-clicks.v1 1          14              14              0               consumer-smartlink-stats-1-685ae12d-aa63-4a3d-b7a1-95f78f7771c4 /172.18.0.5     consumer-smartlink-stats-1
+    smartlink-stats smartlink.url-clicks.v1 2          6               6               0               consumer-smartlink-stats-2-c9c8e6fa-f694-4e45-9894-e8253868f6dc /172.18.0.5     consumer-smartlink-stats-2
+  持锁实例日志:
+    2026-12-02T01:51:41.213Z  WARN 1 --- [urlshortener] [ntainer#0-0-C-1] [                                                 ] c.b.u.event.ClickEventConsumer           : holding after commit before ack (app.event.hold-after-commit=true)
+--- 模拟崩溃：强杀持锁实例（提交已完成，ack 未发出）---
+主实例已重启，等待 Broker 重投同一 eventId
+重投后（同一 eventId 只应存在一行，计数不变）:
+  events 行数: 1
+  links.click_count: 1
+  位点/lag:
+    smartlink-stats smartlink.url-clicks.v1 0          160143          160143          0               consumer-smartlink-stats-1-5822a562-7808-4718-b616-d0fa24172851 /172.18.0.5     consumer-smartlink-stats-1
+    smartlink-stats smartlink.url-clicks.v1 1          14              14              0               consumer-smartlink-stats-1-5822a562-7808-4718-b616-d0fa24172851 /172.18.0.5     consumer-smartlink-stats-1
+    smartlink-stats smartlink.url-clicks.v1 2          6               6               0               consumer-smartlink-stats-2-012398f4-8165-40da-81ca-7d5b782f13f7 /172.18.0.5     consumer-smartlink-stats-2
+  消费计数（duplicate=1 表示重投被去重）:
+    urlshortener_events_consumed_total{application="smartlink",result="duplicate"} 1.0
+    urlshortener_events_consumed_total{application="smartlink",result="stored"} 0.0

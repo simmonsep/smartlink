@@ -1,0 +1,80 @@
+# 窗口统计查询的执行计划（@ 2026-12-01，PostgreSQL 16）
+
+查询与 AnalyticsService#countBuckets 一致：
+
+SELECT date_trunc('hour', clicked_at AT TIME ZONE 'UTC') AS bucket, COUNT(*)
+FROM click_events
+WHERE url_id = :urlId AND clicked_at >= :from AND clicked_at < :to
+GROUP BY 1 ORDER BY 1;
+
+## A. 热点短码 smartdemo（窗口内 779,008 行，压测产生）
+
+                                                                                    QUERY PLAN
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ GroupAggregate  (cost=124921.78..142436.40 rows=777998 width=16) (actual time=236.942..251.547 rows=2 loops=1)
+   Group Key: (date_trunc('hour'::text, (clicked_at AT TIME ZONE 'UTC'::text)))
+   Buffers: shared hit=4888, temp read=1151 written=1155
+   ->  Sort  (cost=124921.78..126870.00 rows=779287 width=8) (actual time=179.348..220.799 rows=782355 loops=1)
+         Sort Key: (date_trunc('hour'::text, (clicked_at AT TIME ZONE 'UTC'::text)))
+         Sort Method: external merge  Disk: 9208kB
+         Buffers: shared hit=4888, temp read=1151 written=1155
+         ->  Index Only Scan using idx_click_events_url_id_clicked_at on click_events  (cost=0.43..38004.05 rows=779287 width=8) (actual time=4.022..130.998 rows=782355 loops=1)
+               Index Cond: ((url_id = 1002) AND (clicked_at >= (now() - '24:00:00'::interval)) AND (clicked_at < now()))
+               Heap Fetches: 89392
+               Buffers: shared hit=4885
+ Planning:
+   Buffers: shared hit=152
+ Planning Time: 0.816 ms
+ JIT:
+   Functions: 8
+   Options: Inlining false, Optimization false, Expressions true, Deforming true
+   Timing: Generation 0.384 ms, Inlining 0.000 ms, Optimization 0.199 ms, Emission 3.774 ms, Total 4.357 ms
+ Execution Time: 266.013 ms
+(19 rows)
+
+
+## B. 普通短码 dsdemo（窗口内 63 行）
+
+                                                                                 QUERY PLAN
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ GroupAggregate  (cost=41634.29..47483.54 rows=259939 width=16) (actual time=0.101..0.103 rows=2 loops=1)
+   Group Key: (date_trunc('hour'::text, (click_events.clicked_at AT TIME ZONE 'UTC'::text)))
+   Buffers: shared hit=9
+   InitPlan 1 (returns $0)
+     ->  Seq Scan on urls  (cost=0.00..1.05 rows=1 width=8) (actual time=0.008..0.008 rows=1 loops=1)
+           Filter: ((short_code)::text = 'dsdemo'::text)
+           Rows Removed by Filter: 3
+           Buffers: shared hit=1
+   ->  Sort  (cost=41633.24..42283.29 rows=260022 width=8) (actual time=0.096..0.097 rows=43 loops=1)
+         Sort Key: (date_trunc('hour'::text, (click_events.clicked_at AT TIME ZONE 'UTC'::text)))
+         Sort Method: quicksort  Memory: 25kB
+         Buffers: shared hit=9
+         ->  Index Only Scan using idx_click_events_url_id_clicked_at on click_events  (cost=0.43..14690.50 rows=260022 width=8) (actual time=0.057..0.071 rows=43 loops=1)
+               Index Cond: ((url_id = $0) AND (clicked_at >= (now() - '24:00:00'::interval)) AND (clicked_at < now()))
+               Heap Fetches: 0
+               Buffers: shared hit=6
+ Planning:
+   Buffers: shared hit=224
+ Planning Time: 1.647 ms
+ Execution Time: 0.172 ms
+(20 rows)
+
+
+## 索引
+                                       Table "public.click_events"
+   Column   |           Type           | Collation | Nullable |                 Default
+------------+--------------------------+-----------+----------+------------------------------------------
+ id         | bigint                   |           | not null | nextval('click_events_id_seq'::regclass)
+ url_id     | bigint                   |           | not null |
+ clicked_at | timestamp with time zone |           | not null | now()
+ referrer   | character varying(512)   |           |          |
+ user_agent | character varying(512)   |           |          |
+ ip_hash    | character varying(64)    |           |          |
+ event_id   | uuid                     |           | not null |
+Indexes:
+    "click_events_pkey" PRIMARY KEY, btree (id)
+    "idx_click_events_event_id" UNIQUE, btree (event_id)
+    "idx_click_events_url_id_clicked_at" btree (url_id, clicked_at)
+Foreign-key constraints:
+    "click_events_url_id_fkey" FOREIGN KEY (url_id) REFERENCES urls(id) ON DELETE CASCADE
+

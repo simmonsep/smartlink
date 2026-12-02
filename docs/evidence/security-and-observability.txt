@@ -1,0 +1,74 @@
+### 安全收尾证据（当前提交）
+
+== 1) 默认不信任 X-Forwarded-For：伪造头不能绕过配额 ==
+201 201 201 201 201 429 429  ← 每个请求都伪造了不同的 XFF，仍然在配额用尽后返回 429
+
+== 2) 端口只绑定回环 ==
+urlshortener-app 127.0.0.1:8080->8080/tcp
+urlshortener-grafana 127.0.0.1:3000->3000/tcp
+urlshortener-jaeger 127.0.0.1:4318->4318/tcp, 127.0.0.1:16686->16686/tcp
+urlshortener-kafka 127.0.0.1:19092->9092/tcp
+urlshortener-postgres 127.0.0.1:5433->5432/tcp
+urlshortener-prometheus 127.0.0.1:9090->9090/tcp
+urlshortener-redis 127.0.0.1:6379->6379/tcp
+
+== 3) lag 指标已暴露 ==
+
+== 4) 数据库查询计数（用于核对缓存与布隆收益）==
+urlshortener_cache_requests_total{application="smartlink",result="hit"} 0.0
+urlshortener_cache_requests_total{application="smartlink",result="miss"} 0.0
+
+== 5) 当前提交的 trace（跳转 → Kafka → 消费落库）==
+== services ==
+{"data":["urlshortener"],"total":1,"limit":0,"offset":0,"errors":null}
+== latest traces ==
+--- trace ae746fbda0970e20fdb5163416959ff0 (13 spans)
+    server    http get /{shortCode}                               
+    producer  smartlink.url-clicks.v1 send           Apache Kafka publish
+    internal  security filterchain before                         
+    internal  secured request                                     
+    consumer  event.batch.persist                                 
+    internal  db.url.lookup                                       
+    internal  cache.url.get                                       
+    client    get                                    Redis        
+    internal  cache.url.get                                       
+    client    set                                    Redis        
+    client    get                                    Redis        
+    internal  security filterchain after                          
+    internal  authorize request                                   
+
+--- trace 59bf96d419a002f8311e0f47dacba55e (9 spans)
+    server    http get /{shortCode}                               
+    producer  smartlink.url-clicks.v1 send           Apache Kafka publish
+    internal  secured request                                     
+    internal  cache.url.get                                       
+    consumer  event.batch.persist                                 
+    internal  security filterchain before                         
+    client    get                                    Redis        
+    internal  security filterchain after                          
+    internal  authorize request                                   
+
+UI: http://localhost:16686/search?service=urlshortener
+
+== 6) 模型与工具调用计数/耗时 ==
+urlshortener_db_lookups_total{application="smartlink",result="found"} 1.0
+urlshortener_events_lag{application="smartlink"} 0.0
+
+== 7) AI 调用计数与耗时（Spring AI observation）==
+ai_model_call_active_seconds_count{ai_provider="deepseek",application="smartlink"} 0
+ai_model_call_active_seconds_sum{ai_provider="deepseek",application="smartlink"} 0.0
+ai_model_call_active_seconds_max{ai_provider="deepseek",application="smartlink"} 0.0
+ai_model_call_seconds_count{ai_provider="deepseek",application="smartlink",error="none"} 1
+ai_model_call_seconds_sum{ai_provider="deepseek",application="smartlink",error="none"} 3.642852713
+ai_model_call_seconds_max{ai_provider="deepseek",application="smartlink",error="none"} 3.642852713
+
+== 8) 分析 trace（入口 → 模型 → 统计查询）==
+trace 0e9d98bcbe3364cddcba0ed236fc486c: 10 spans
+  server http post /api/ai/analysis / internal ai.model.call / internal chat deepseek-chat / internal stats.window x2
+
+== 9) 真实模型调用只读工具（DeepSeek 触发工具回路）==
+问题：“请调用工具拿到该短链按小时的分桶序列，并说明流量集中在哪些小时。”
+ai_model_call_seconds_count{ai_provider="deepseek",application="smartlink",error="none"} 2
+ai_model_call_seconds_sum{ai_provider="deepseek",application="smartlink",error="none"} 7.81515538
+urlshortener_ai_tool_calls_total{application="smartlink",tool="detect_traffic_anomaly"} 1.0
+urlshortener_ai_tool_calls_total{application="smartlink",tool="get_traffic_stats"} 1.0

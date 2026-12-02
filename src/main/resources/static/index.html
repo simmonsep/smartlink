@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SmartLink 演示台</title>
+<style>
+  :root {
+    --bg: #12141a; --panel: #1a1d26; --panel-2: #21252f; --line: #2c313d;
+    --text: #e6e9ef; --muted: #9aa3b2; --accent: #6ea8fe; --ok: #4ade80;
+    --warn: #fbbf24; --err: #f87171; --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.6 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }
+  header { padding: 18px 24px; border-bottom: 1px solid var(--line); display: flex;
+    align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  header h1 { font-size: 17px; margin: 0; letter-spacing: .3px; }
+  header .sub { color: var(--muted); font-size: 12px; }
+  main { max-width: 1040px; margin: 0 auto; padding: 20px 24px 60px; display: grid; gap: 16px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+  section h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .8px;
+    color: var(--muted); margin: 0 0 12px; font-weight: 600; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
+  label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+  input { background: var(--panel-2); border: 1px solid var(--line); color: var(--text);
+    border-radius: 7px; padding: 8px 10px; font-size: 13px; min-width: 190px; }
+  input:focus { outline: 2px solid rgba(110,168,254,.35); border-color: var(--accent); }
+  button { background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
+    border-radius: 7px; padding: 8px 14px; font-size: 13px; cursor: pointer; }
+  button:hover { border-color: var(--accent); color: #fff; }
+  button.primary { background: #2b5cff; border-color: #2b5cff; }
+  button.primary:hover { background: #3f6bff; }
+  button.danger:hover { border-color: var(--err); color: var(--err); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.link { background: none; border: none; padding: 2px 6px; color: var(--accent); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  td.mono, .mono { font-family: var(--mono); font-size: 12px; }
+  .muted { color: var(--muted); }
+  .tag { font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); }
+  .tag.ok { color: var(--ok); border-color: rgba(74,222,128,.4); }
+  .tag.off { color: var(--muted); }
+  .tag.warn { color: var(--warn); border-color: rgba(251,191,36,.4); }
+  #log { font-family: var(--mono); font-size: 12px; max-height: 190px; overflow: auto;
+    background: #0e1014; border: 1px solid var(--line); border-radius: 8px; padding: 10px; white-space: pre-wrap; }
+  #log .t { color: var(--muted); }
+  #log .e { color: var(--err); }
+  #log .s { color: var(--ok); }
+  .who { margin-left: auto; font-size: 12px; color: var(--muted); }
+  .bars { display: flex; align-items: flex-end; gap: 3px; height: 90px; margin: 8px 0 4px; }
+  .bars div { flex: 1; background: linear-gradient(180deg, #6ea8fe, #2b5cff); border-radius: 3px 3px 0 0; min-height: 2px; }
+  .bars-wrap { display: grid; gap: 4px; }
+  .stats { display: flex; gap: 26px; flex-wrap: wrap; margin: 6px 0 10px; }
+  .stats div { display: grid; }
+  .stats b { font-size: 20px; font-weight: 600; }
+  .stats span { font-size: 11px; color: var(--muted); }
+  .hidden { display: none !important; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>SmartLink 演示台</h1>
+  <span class="sub">页面直接调用本项目已有的 REST 接口，没有额外后端</span>
+  <span class="who" id="who">未登录</span>
+</header>
+
+<main>
+  <!-- 1. 登录 -->
+  <section id="authPanel">
+    <h2>1 · 登录 / 注册（用于创建与管理链接）</h2>
+    <div class="row">
+      <label>邮箱 <input id="email" type="email" value="" placeholder="you@example.com" autocomplete="username"></label>
+      <label>密码 <input id="password" type="password" value="password123" placeholder="至少 8 位" autocomplete="current-password"></label>
+      <button class="primary" id="btnLogin">登录</button>
+      <button id="btnRegister">注册并登录</button>
+      <button id="btnLogout" class="hidden">退出</button>
+    </div>
+    <p class="hint">跳转接口不需要登录；创建链接也可以匿名，但匿名链接不进“我的链接”。</p>
+  </section>
+
+  <!-- 2. 创建 -->
+  <section>
+    <h2>2 · 创建短链</h2>
+    <div class="row">
+      <label>目标地址 <input id="longUrl" type="text" size="46" value="https://example.com/hello" placeholder="https://..."></label>
+      <label>自定义别名（可空） <input id="alias" type="text" placeholder="my-link"></label>
+      <button class="primary" id="btnCreate">创建</button>
+    </div>
+    <div id="created" class="hidden" style="margin-top:14px">
+      <div class="row" style="align-items:center">
+        <span>短链：</span><a id="createdLink" class="mono" target="_blank" rel="noopener"></a>
+        <button class="link" id="btnCopy">复制</button>
+        <button id="btnOpen">在新标签打开（走真实 302）</button>
+        <button id="btnStatsNow">看它的统计</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. 我的链接 -->
+  <section>
+    <h2>3 · 我的链接</h2>
+    <div class="row" style="margin-bottom:10px">
+      <button id="btnRefresh">刷新列表</button>
+      <span class="muted" id="listMeta"></span>
+    </div>
+    <table>
+      <thead><tr><th>短码</th><th>目标</th><th style="width:70px">点击</th><th style="width:120px">状态</th><th style="width:210px">操作</th></tr></thead>
+      <tbody id="listBody"><tr><td colspan="5" class="muted">登录后点“刷新列表”</td></tr></tbody>
+    </table>
+  </section>
+
+  <!-- 4. 统计 -->
+  <section id="statsPanel" class="hidden">
+    <h2>4 · 统计数据 <span class="muted mono" id="statsCode"></span></h2>
+    <div class="stats">
+      <div><b id="statTotal">-</b><span>累计点击</span></div>
+      <div><b id="statPv">-</b><span>窗口 PV（24h）</span></div>
+      <div><b id="statLag">-</b><span>消费积压</span></div>
+      <div><b id="statPoints">-</b><span>时间桶数</span></div>
+    </div>
+    <div class="bars-wrap">
+      <div class="bars" id="bars"></div>
+      <div class="muted" id="barsAxis" style="font-size:11px"></div>
+    </div>
+    <div id="refs" class="muted" style="font-size:12px;margin-top:10px"></div>
+    <p class="hint" id="statMeta"></p>
+  </section>
+
+  <!-- 5. 日志 -->
+  <section>
+    <h2>请求日志（点了什么、返回了什么）</h2>
+    <div id="log"></div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  let token = localStorage.getItem('smartlink.token') || '';
+  let currentStatsCode = '';
+
+  // ---------- 日志 ----------
+  function log(kind, text) {
+    const line = document.createElement('div');
+    const time = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+    line.innerHTML = `<span class="t">${time}</span> <span class="${kind}">${escapeHtml(text)}</span>`;
+    $('log').appendChild(line);
+    $('log').scrollTop = $('log').scrollHeight;
+  }
+  const escapeHtml = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  // ---------- 通用请求 ----------
+  async function api(method, path, body, withAuth = true) {
+    const headers = { 'Accept': 'application/json' };
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    if (withAuth && token) headers['Authorization'] = 'Bearer ' + token;
+
+    const started = performance.now();
+    let response;
+    try {
+      response = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    } catch (error) {
+      log('e', `${method} ${path} → 网络错误：${error.message}`);
+      throw error;
+    }
+    const ms = Math.round(performance.now() - started);
+    const raw = await response.text();
+    let data = null;
+    try { data = raw ? JSON.parse(raw) : null; } catch { data = raw; }
+
+    const ok = response.ok;
+    log(ok ? 's' : 'e', `${method} ${path} → ${response.status} (${ms}ms)` + (ok ? '' : ` ${raw.slice(0, 160)}`));
+
+    if (!ok) {
+      const retryAfter = response.headers.get('Retry-After');
+      const error = new Error(readError(data, response.status, retryAfter));
+      error.status = response.status;
+      throw error;
+    }
+    return data;
+  }
+
+  function readError(data, status, retryAfter) {
+    const map = {
+      400: '参数不合法（看日志里的 message）',
+      401: '未登录或令牌过期',
+      403: '没有权限（不是这个链接的所有者）',
+      404: '短码不存在',
+      409: '别名已被占用',
+      410: '链接已过期或已删除',
+      429: '触发限流' + (retryAfter ? `，${retryAfter}s 后重试` : ''),
+      503: '依赖不可用（Redis/限流存储），已按降级策略返回'
+    };
+    const detail = data && (data.message || data.error) ? `：${data.message || data.error}` : '';
+    return `${status} ${map[status] || '请求失败'}${detail}`;
+  }
+
+  // ---------- 登录状态 ----------
+  function setToken(value) {
+    token = value || '';
+    if (token) localStorage.setItem('smartlink.token', token);
+    else localStorage.removeItem('smartlink.token');
+    $('who').textContent = token ? '已登录（令牌保存在浏览器 localStorage）' : '未登录';
+    $('btnLogout').classList.toggle('hidden', !token);
+    $('btnRefresh').disabled = !token;
+  }
+
+  async function auth(path) {
+    const email = $('email').value.trim();
+    const password = $('password').value;
+    if (!email || !password) { log('e', '请填写邮箱和密码'); return; }
+    const data = await api('POST', `/api/v1/auth/${path}`, { email, password }, false);
+    setToken(data.accessToken || data.token);
+    log('s', `已登录：${email}`);
+    await loadList().catch(() => {});
+  }
+
+  // ---------- 创建 ----------
+  let created = null;
+  async function create() {
+    const longUrl = $('longUrl').value.trim();
+    const alias = $('alias').value.trim();
+    if (!longUrl) { log('e', '请填写目标地址'); return; }
+    const body = { longUrl };
+    if (alias) body.customAlias = alias;
+    const data = await api('POST', '/api/v1/urls', body);
+    created = data;
+    $('created').classList.remove('hidden');
+    $('createdLink').textContent = data.shortUrl;
+    $('createdLink').href = '/' + data.shortCode;
+    log('s', `创建成功：${data.shortCode} → ${data.longUrl}`);
+    $('alias').value = '';
+    await loadList().catch(() => {});
+  }
+
+  // ---------- 列表 ----------
+  async function loadList() {
+    if (!token) { log('e', '登录后才能看“我的链接”'); return; }
+    const page = await api('GET', '/api/v1/urls?size=20&sort=createdAt,desc');
+    const rows = page.content || [];
+    $('listMeta').textContent = `共 ${page.totalElements ?? rows.length} 条`;
+    const body = $('listBody');
+    if (!rows.length) { body.innerHTML = '<tr><td colspan="5" class="muted">还没有链接，先在上面创建一条</td></tr>'; return; }
+    body.innerHTML = rows.map(row => `
+      <tr>
+        <td class="mono">${escapeHtml(row.shortCode)}</td>
+        <td class="mono" style="max-width:330px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${escapeHtml(row.longUrl)}">${escapeHtml(row.longUrl)}</td>
+        <td>${row.clickCount ?? 0}</td>
+        <td>${row.active ? '<span class="tag ok">有效</span>' : '<span class="tag off">已停用</span>'}
+            ${row.expiresAt ? '<span class="tag warn">有期限</span>' : ''}</td>
+        <td>
+          <button class="link" data-open="${escapeHtml(row.shortCode)}">打开</button>
+          <button class="link" data-stats="${escapeHtml(row.shortCode)}">统计</button>
+          <button class="link danger" data-del="${escapeHtml(row.shortCode)}">删除</button>
+        </td>
+      </tr>`).join('');
+  }
+
+  // ---------- 统计 ----------
+  async function showStats(code) {
+    currentStatsCode = code;
+    $('statsPanel').classList.remove('hidden');
+    $('statsCode').textContent = '/' + code;
+    const data = await api('GET', `/api/v1/urls/${encodeURIComponent(code)}/analytics?granularity=HOUR`);
+    const window_ = data.window || {};
+    const series = window_.series || [];
+
+    $('statTotal').textContent = data.totalClicks ?? 0;
+    $('statPv').textContent = window_.pv ?? '-';
+    const lag = data.integrity ? data.integrity.lag : (window_.integrity ? window_.integrity.lag : null);
+    $('statLag').textContent = lag === null || lag === undefined ? '-' : lag;
+    $('statLag').style.color = lag > 0 ? 'var(--warn)' : 'var(--ok)';
+    $('statPoints').textContent = series.length;
+
+    const max = Math.max(1, ...series.map(point => point.pv || 0));
+    $('bars').innerHTML = series.map(point => {
+      const height = Math.round((point.pv || 0) / max * 88) + 2;
+      return `<div style="height:${height}px" title="${escapeHtml(point.bucket)}：${point.pv}"></div>`;
+    }).join('');
+    if (series.length) {
+      $('barsAxis').textContent = `${series[0].bucket} → ${series[series.length - 1].bucket}（UTC，每小时一桶；悬停看数值）`;
+    }
+
+    const refs = data.topReferrers || [];
+    $('refs').textContent = refs.length
+      ? '来源：' + refs.map(r => `${r.referrer || '直接访问'} ${r.count}`).join(' · ')
+      : '来源：暂无数据';
+
+    $('statMeta').textContent = [
+      data.metricDefinition || window_.metricDefinition || '',
+      window_.integrity ? `完整性：${window_.integrity.note || ''}` : '',
+      data.integrity && data.integrity.known === false ? '积压未确认' : ''
+    ].filter(Boolean).join(' ｜ ');
+
+    log('s', `统计 ${code}：totalClicks=${data.totalClicks}, pv=${window_.pv}, buckets=${series.length}`);
+  }
+
+  // ---------- 删除 ----------
+  async function remove(code) {
+    if (!confirm(`删除 /${code}？之后访问会返回 410。`)) return;
+    await api('DELETE', `/api/v1/urls/${encodeURIComponent(code)}`);
+    log('s', `已删除 ${code}`);
+    if (currentStatsCode === code) $('statsPanel').classList.add('hidden');
+    await loadList();
+  }
+
+  // ---------- 事件绑定 ----------
+  $('btnLogin').onclick = () => auth('login').catch(e => log('e', e.message));
+  $('btnRegister').onclick = () => auth('register').catch(e => log('e', e.message));
+  $('btnLogout').onclick = () => { setToken(''); log('s', '已退出'); $('listBody').innerHTML = '<tr><td colspan="5" class="muted">登录后点“刷新列表”</td></tr>'; };
+  $('btnCreate').onclick = () => create().catch(e => log('e', e.message));
+  $('btnRefresh').onclick = () => loadList().catch(e => log('e', e.message));
+  $('btnCopy').onclick = async () => {
+    if (!created) return;
+    const url = location.origin + '/' + created.shortCode;
+    try { await navigator.clipboard.writeText(url); log('s', '已复制：' + url); }
+    catch { log('e', '复制失败，请手动选中链接'); }
+  };
+  $('btnOpen').onclick = () => { if (created) window.open('/' + created.shortCode, '_blank', 'noopener'); };
+  $('btnStatsNow').onclick = () => { if (created) showStats(created.shortCode).catch(e => log('e', e.message)); };
+
+  $('listBody').addEventListener('click', event => {
+    const open = event.target.dataset.open;
+    const stats = event.target.dataset.stats;
+    const del = event.target.dataset.del;
+    if (open) window.open('/' + open, '_blank', 'noopener');
+    if (stats) showStats(stats).catch(e => log('e', e.message));
+    if (del) remove(del).catch(e => log('e', e.message));
+  });
+
+  // ---------- 启动 ----------
+  setToken(token);
+  log('s', '演示台已就绪。先注册/登录，然后创建一条短链并点“打开”观察真实 302。');
+  log('s', '提示：跳转接口对同一 IP 有 100 次/分钟配额，连点太快会看到 429 —— 这正是限流在生效。');
+  if (token) loadList().catch(() => setToken(''));
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,139 @@
+# Cloud capacity environment for the two ECS instances.
+#
+#   docker compose -f docker-compose.cloud.yml up -d
+#
+# This file is standalone on purpose: the application image is built from a jar produced on the
+# developer machine, so the server needs neither Maven nor network access to Maven Central.
+#
+# Exposure rules:
+#   - only the redirect/API port is published, and only on the private address of the instance, so the
+#     load generator inside the VPC can reach it and the internet cannot;
+#   - PostgreSQL, Redis and Kafka publish nothing: they are reachable only from the compose network;
+#   - the observability endpoints stay on loopback: scrape them through an SSH tunnel if needed.
+#
+# The rate limiter, cache, bloom filter and the asynchronous click pipeline are all enabled exactly as
+# in production. The redirect quota is raised for the capacity run (see APP_RATELIMIT_REDIRECT_CAPACITY)
+# because a per-IP quota of 100/minute would turn every measured request into a 429; the default quota
+# behaviour is verified separately in the report.
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: urlshortener-postgres
+    environment:
+      POSTGRES_DB: urlshortener
+      POSTGRES_USER: urlshortener
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+      POSTGRES_INITDB_ARGS: "--data-checksums"
+    command:
+      - postgres
+      - -c
+      - max_connections=200
+      - -c
+      - shared_buffers=2GB
+      - -c
+      - effective_cache_size=6GB
+      - -c
+      - wal_compression=on
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U urlshortener"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: urlshortener-redis
+    command: ["redis-server", "--appendonly", "no", "--save", "", "--maxmemory", "1gb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  kafka:
+    image: apache/kafka:4.0.0
+    container_name: urlshortener-kafka
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_RETENTION_MS: 3600000
+      KAFKA_HEAP_OPTS: "-Xmx1g -Xms1g"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+
+  app:
+    image: smartlink-app:cloud
+    container_name: urlshortener-app
+    ports:
+      # private address only: reachable from the VPC, not from the internet
+      - "${PRIVATE_IP:?set PRIVATE_IP}:8080:8080"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      DB_NAME: urlshortener
+      DB_USERNAME: urlshortener
+      DB_PASSWORD: ${DB_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
+      IP_HASH_PEPPER: ${IP_HASH_PEPPER:?set IP_HASH_PEPPER}
+      APP_BASE_URL: http://${PRIVATE_IP}:8080
+      OTLP_TRACES_ENDPOINT: http://jaeger:4318/v1/traces
+      # no paid model: the offline scripted model answers, no key is passed to the container
+      AI_MODE: offline
+      AI_PROVIDER: none
+      APP_RATELIMIT_REDIRECT_CAPACITY: ${REDIRECT_QUOTA:-100000000}
+      # bucket4j (default, smoothing token bucket) or fixed-window (atomic Lua) - measured A/B
+      REDIRECT_STRATEGY: ${REDIRECT_STRATEGY:-bucket4j}
+      # heap for an 8 vCPU / 16 GiB box, leaving room for page cache and the other containers
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=60 -XX:+ExitOnOutOfMemoryError"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health | grep -q '\"status\":\"UP\"'"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.62.0
+    container_name: urlshortener-jaeger
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+      MEMORY_MAX_TRACES: "20000"
+    ports:
+      - "127.0.0.1:16686:16686"
+
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    container_name: urlshortener-prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=4h
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "127.0.0.1:9090:9090"
+    depends_on:
+      - app
+
+volumes:
+  postgres-data:
