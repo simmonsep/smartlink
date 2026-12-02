@@ -27,7 +27,7 @@ docker run -d --name smartlink-cap --network <compose网络> -p 18083:8080 \
 bash scripts/seed.sh
 ```
 
-记录第一台的局域网地址（Windows：`ipconfig` 看 WLAN 的 IPv4；本机当前是 `10.17.152.23`）。
+记录第一台的局域网地址（Windows：`ipconfig` 看 WLAN 的 IPv4；本机当前是 `<lan-ip>`）。
 
 ### 第二台（发压端，B）
 
@@ -45,7 +45,7 @@ bash scripts/seed.sh
 ### B 端：发压
 
 ```bash
-bash bench-remote.sh 10.17.152.23 <短码> 20 50 100 200
+bash bench-remote.sh <lan-ip> <短码> 20 50 100 200
 ```
 
 脚本会依次产出：

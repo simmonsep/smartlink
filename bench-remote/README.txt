@@ -32,7 +32,7 @@
 ----------------------------------------------------------
 它会先显示找到的 Java 版本，然后问你两个问题（英文）：
 
-   Server IP of machine A, e.g. 172.20.10.3:
+   Server IP of machine A, e.g. <lan-ip>:
        → 填第一台电脑的局域网 IP，回车
 
    Short code to hammer, e.g. cap1796197883:

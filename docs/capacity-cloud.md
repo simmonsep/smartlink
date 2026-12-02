@@ -9,11 +9,11 @@
 
 | 角色 | 配置 | 地址 | 说明 |
 | --- | --- | --- | --- |
-| 被测端 `smartlink-server` | 8 vCPU / 14 GiB / 40 GB，阿里云 u1 | 公网 47.120.55.47，私有 172.23.196.81 | Ubuntu 24.04.5，Docker 29.10.1，Compose v5.8.1 |
-| 发压端 `smartlink-load` | 4 vCPU / 7 GiB / 40 GB，阿里云 u1 | 公网 47.120.35.43，私有 172.23.196.82 | Ubuntu 24.04.5，Docker 29.10.1，JDK 21（本轮安装） |
+| 被测端 `smartlink-server` | 8 vCPU / 14 GiB / 40 GB，阿里云 u1 | 公网 <server-ip>，私有 <server-private-ip> | Ubuntu 24.04.5，Docker 29.10.1，Compose v5.8.1 |
+| 发压端 `smartlink-load` | 4 vCPU / 7 GiB / 40 GB，阿里云 u1 | 公网 <load-ip>，私有 <load-private-ip> | Ubuntu 24.04.5，Docker 29.10.1，JDK 21（本轮安装） |
 | 网络 | 同可用区 A，同 VPC | — | **ping RTT 0.32 ms**，跳转端到端 5.5 ms |
 
-**端口暴露**：被测端只发布 `172.23.196.81:8080`（私有地址）；PostgreSQL / Redis / Kafka **不发布任何端口**，
+**端口暴露**：被测端只发布 `<server-private-ip>:8080`（私有地址）；PostgreSQL / Redis / Kafka **不发布任何端口**，
 Jaeger 与 Prometheus 只绑 `127.0.0.1`。发压流量全部走私有 IP，公网不参与压测。
 
 ## 2. 部署方式（不碰本地环境）
@@ -174,14 +174,14 @@ sum(urls.click_count)        = 2,084,428
 ```bash
 # 被测端（已部署好，见 docker-compose.cloud.yml）
 docker compose -f docker-compose.cloud.yml up -d
-bash scripts/seed.sh http://172.23.196.81:8080
+bash scripts/seed.sh http://<server-private-ip>:8080
 
 # 服务端采样（一个窗口）
 bash scripts/cloud/sampler.sh 620 results/metrics.csv
 
 # 发压端（另一个窗口）
 DURATION=60 RAMPUP=5 JMX=benchmarks/smartlink-redirect.jmx LOADRUNNER=benchmarks/LoadRunner.java \
-  bash scripts/capacity-driver.sh 172.23.196.81 8080 <短码> results-fw 20 50 100 200 400
+  bash scripts/capacity-driver.sh <server-private-ip> 8080 <短码> results-fw 20 50 100 200 400
 
 # 找服务端拐点
 docker update --cpus=2 urlshortener-app
