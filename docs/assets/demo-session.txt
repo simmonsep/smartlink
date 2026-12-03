@@ -1,0 +1,35 @@
+# scripts/demo.sh 的一次真实运行（2026-12-03，本地 Docker Compose）
+# 由 docs/assets/gen-demo-gif.py 渲染成 docs/assets/demo.gif；改这里的文本后重跑该脚本即可。
+# 步骤 7 的 201 x5 / 429 x2 来自当次真实调用：脚本会先等到下一个整分钟再打这批请求。
+
+---- 1. health ----
+GET /actuator/health -> 200  {"status":"UP"}
+
+---- 2. register ----
+token: eyJhbGciOiJIUzM4NCJ9.e...  (190 chars)
+
+---- 3. create a short link ----
+{"shortCode":"demo0539","shortUrl":"http://localhost:8080/demo0539","longUrl":"https://example.com/demo","createdAt":"2026-12-03T04:02:20.233721381Z","expiresAt":null} HTTP 201
+
+---- 4. follow it: 302 ----
+HTTP/1.1 302 
+Location: https://example.com/demo
+X-Content-Type-Options: nosniff
+
+---- 5. unknown code: 404 ----
+GET /nosuchkey -> 404
+
+---- 6. expired link: 410 ----
+create expiring link -> 201
+GET /exp0539 -> 410
+
+---- 7. anonymous create quota: 5 per minute, then 429 ----
+waiting 37s for a fresh minute window ...
+201 201 201 201 201 429 429 
+
+---- 8. analytics ----
+totalClicks=4  pv=4  buckets=25  lag=0
+
+---- 9. AI report ----
+status=INSUFFICIENT_DATA  findings=4  evidence=4
+summary: 最近24小时（2026-12-02T04:03Z 至 2026-12-03T04:03Z）该短链总PV为4，全部集中在最后一个小时桶 2026-12-03T04:00Z，其余24个桶均为0（E1）。

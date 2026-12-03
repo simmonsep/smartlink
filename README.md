@@ -1,4 +1,6 @@
-<img src="docs/assets/hero.svg" alt="请求从浏览器进入服务并返回 302，访问事件经队列与 Kafka 写入 PostgreSQL" width="100%">
+<img src="docs/assets/demo.gif" alt="scripts/demo.sh 的终端输出：健康检查、注册、创建短链、跟随 302、404、410、配额 429、统计与 AI 报告" width="100%">
+
+<sub>`scripts/demo.sh` 的真实输出：健康检查 → 注册 → 创建 → 302 → 404 → 410 → 配额 429 → 统计 → AI 报告</sub>
 
 # SmartLink
 
@@ -19,7 +21,7 @@ bash scripts/seed.sh
 bash scripts/demo.sh
 ```
 
-`seed.sh` 创建一条带 60 次访问的样例链接。`demo.sh` 依次请求创建、跳转、缺失短码、已删除链接和超配额，输出每次请求的状态码。
+`seed.sh` 创建一条带 60 次访问的样例链接。`demo.sh` 依次请求健康检查、注册、创建、跳转、缺失短码、过期链接、配额、统计和 AI 报告。脚本可以重复运行：每次使用新的用户、别名和客户端 IP；第 7 步会等到下一个整分钟再打配额请求，`SKIP_QUOTA_WAIT=1` 可跳过等待。
 
 启动后提供三个入口：
 

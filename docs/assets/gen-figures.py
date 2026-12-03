@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the README figures: an animated hero banner and three charts.
+"""Generate the README charts.
 
 Everything is hand-written SVG with SMIL animation. Two reasons: GitHub renders `<img src="*.svg">`
 natively (scripts are blocked, declarative animation is not), and every number here can be traced to
@@ -37,109 +37,6 @@ def head(width, height, title, desc, background="#ffffff"):
         f"<title>{title}</title>\n<desc>{desc}</desc>\n"
         f'<rect width="{width}" height="{height}" fill="{background}"/>\n'
     )
-
-
-def hero():
-    """Animated banner: a request crosses the redirect path while one event rides the async lane."""
-    w, h, cycle = 900, 340, 4.0
-    parts = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" role="img" '
-        f'aria-label="SmartLink: redirect path and asynchronous analytics">',
-        "<title>SmartLink</title>",
-        "<desc>A request travels from the browser through the redirect service and on to the target "
-        "site, while one access event flows to a queue, Kafka and the database.</desc>",
-        f'<rect width="{w}" height="{h}" rx="18" fill="#0b1220"/>',
-    ]
-
-    for gx in range(0, w, 36):
-        parts.append(f'<line x1="{gx}" y1="0" x2="{gx}" y2="{h}" stroke="#ffffff" stroke-opacity="0.03"/>')
-    for gy in range(0, h, 36):
-        parts.append(f'<line x1="0" y1="{gy}" x2="{w}" y2="{gy}" stroke="#ffffff" stroke-opacity="0.03"/>')
-
-    parts.append('<defs><radialGradient id="glow" cx="50%" cy="50%" r="50%">'
-                 '<stop offset="0%" stop-color="#2563eb" stop-opacity="0.28"/>'
-                 '<stop offset="100%" stop-color="#2563eb" stop-opacity="0"/></radialGradient></defs>')
-    parts.append('<ellipse cx="600" cy="150" rx="300" ry="120" fill="url(#glow)"/>')
-
-    parts.append(f'<text x="48" y="112" font-size="46" font-weight="700" fill="#f8fafc" '
-                 f'letter-spacing="-0.5" {FONT}>SmartLink</text>')
-    parts.append(f'<text x="48" y="146" font-size="15" fill="#94a3b8" {FONT}>'
-                 f'URL shortener · measured, not claimed</text>')
-
-    chips = [("5,734", "req/s"), ("88,916 → 0", "DB lookups"), ("112", "tests"), ("0", "lost events")]
-    cx = 48
-    for value, label in chips:
-        width = 26 + len(value) * 7.4 + len(label) * 6.0
-        parts.append(f'<rect x="{cx:.0f}" y="176" width="{width:.0f}" height="46" rx="10" fill="#ffffff" '
-                     f'fill-opacity="0.05" stroke="#ffffff" stroke-opacity="0.10"/>')
-        parts.append(f'<text x="{cx + 13:.0f}" y="197" font-size="15" font-weight="600" fill="#e2e8f0" {FONT}>{value}</text>')
-        parts.append(f'<text x="{cx + 13:.0f}" y="213" font-size="11" fill="#7c8ba1" {FONT}>{label}</text>')
-        cx += width + 10
-
-    parts.append(f'<text x="48" y="268" font-size="12" fill="#64748b" {FONT}>'
-                 f'bloom filter · single-flight lock · switchable rate limiting · Kafka pipeline</text>')
-    parts.append(f'<text x="48" y="290" font-size="12" fill="#475569" {FONT}>'
-                 f'evidence-grounded AI reports over MCP</text>')
-
-    box_fill, box_stroke, label = "#111c31", "#27405f", "#dbe4f0"
-    for x, y, bw, bh, text in ((318, 96, 92, 44, "Browser"), (462, 96, 132, 44, "SmartLink"), (646, 96, 92, 44, "Target")):
-        parts.append(f'<rect x="{x}" y="{y}" width="{bw}" height="{bh}" rx="10" fill="{box_fill}" '
-                     f'stroke="{box_stroke}" stroke-width="1"/>')
-        parts.append(f'<text x="{x + bw / 2}" y="{y + bh / 2 + 5}" text-anchor="middle" font-size="13" '
-                     f'font-weight="500" fill="{label}" {FONT}>{text}</text>')
-
-    parts.append('<line x1="410" y1="118" x2="462" y2="118" stroke="#3b5a86" stroke-width="1.5"/>')
-    parts.append('<line x1="594" y1="118" x2="646" y2="118" stroke="#3b5a86" stroke-width="1.5"/>')
-    parts.append('<text x="594" y="84" text-anchor="middle" font-size="11" fill="#5b7ba8" '
-                 f'{FONT}>302<animate attributeName="fill" values="#5b7ba8;#34d399;#5b7ba8" '
-                 'keyTimes="0;0.28;0.4" dur="4s" repeatCount="indefinite"/></text>')
-
-    parts.append(
-        '<circle cy="118" r="5" fill="#60a5fa">'
-        '<animate attributeName="cx" values="418;418;456;456;456" keyTimes="0;0.02;0.2;0.22;1" '
-        f'dur="{cycle}s" repeatCount="indefinite"/>'
-        '<animate attributeName="opacity" values="0;1;1;0;0" keyTimes="0;0.02;0.18;0.21;1" '
-        f'dur="{cycle}s" repeatCount="indefinite"/>'
-        '</circle>')
-
-    parts.append(
-        '<circle cy="118" r="5" fill="#34d399">'
-        '<animate attributeName="cx" values="602;602;640;640;640" keyTimes="0;0.33;0.5;0.52;1" '
-        f'dur="{cycle}s" repeatCount="indefinite"/>'
-        '<animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.33;0.36;0.48;0.51;1" '
-        f'dur="{cycle}s" repeatCount="indefinite"/>'
-        '</circle>')
-
-    lane_y = 236
-    parts.append(f'<text x="534" y="176" font-size="10.5" fill="#64748b" {FONT}>async</text>')
-    parts.append(f'<path d="M528 140 L528 {lane_y - 26}" stroke="#3b5a86" stroke-width="1.5" '
-                 f'stroke-dasharray="4 4" fill="none"/>')
-
-    for x, y, bw, bh, text in ((318, 218, 96, 40, "Queue"), (446, 218, 96, 40, "Kafka"), (574, 218, 116, 40, "Postgres")):
-        parts.append(f'<rect x="{x}" y="{y}" width="{bw}" height="{bh}" rx="10" fill="{box_fill}" '
-                     f'stroke="{box_stroke}" stroke-width="1"/>')
-        parts.append(f'<text x="{x + bw / 2}" y="{y + bh / 2 + 5}" text-anchor="middle" font-size="12.5" '
-                     f'fill="#b6c4d8" {FONT}>{text}</text>')
-
-    parts.append('<line x1="414" y1="238" x2="446" y2="238" stroke="#3b5a86" stroke-width="1.5" stroke-dasharray="4 3"/>')
-    parts.append('<line x1="542" y1="238" x2="574" y2="238" stroke="#3b5a86" stroke-width="1.5" stroke-dasharray="4 3"/>')
-
-    parts.append(
-        '<circle cy="238" r="4.5" fill="#fbbf24">'
-        '<animate attributeName="cx" values="342;342;410;446;542;574;690;690" '
-        'keyTimes="0;0.28;0.4;0.44;0.56;0.6;0.74;1" '
-        f'dur="{cycle}s" repeatCount="indefinite"/>'
-        '<animate attributeName="opacity" values="0;0;1;1;1;1;0;0" keyTimes="0;0.28;0.31;0.6;0.66;0.72;0.76;1" '
-        f'dur="{cycle}s" repeatCount="indefinite"/>'
-        '</circle>')
-
-    parts.append(
-        '<text x="700" y="238" font-size="14" font-weight="700" fill="#fbbf24">+1'
-        '<animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.74;0.78;0.86;0.9;1" '
-        f'dur="{cycle}s" repeatCount="indefinite"/></text>')
-
-    parts.append("</svg>\n")
-    (OUT / "hero.svg").write_text("".join(parts), encoding="utf-8")
 
 
 def throughput_chart():
@@ -267,10 +164,9 @@ def cache_chart():
     (OUT / "chart-cache.svg").write_text("".join(parts), encoding="utf-8")
 
 
-hero()
 throughput_chart()
 latency_chart()
 cache_chart()
-for name in ("hero.svg", "chart-throughput.svg", "chart-p99.svg", "chart-cache.svg"):
+for name in ("chart-throughput.svg", "chart-p99.svg", "chart-cache.svg"):
     path = OUT / name
     print(f"{name}: {path.stat().st_size / 1024:.1f} KB")
