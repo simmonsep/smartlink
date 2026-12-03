@@ -1,145 +1,192 @@
-<div align="center">
+<img src="docs/assets/hero.svg" alt="请求从浏览器进入服务并返回 302，访问事件经队列与 Kafka 写入 PostgreSQL" width="100%">
 
-<img src="docs/assets/hero.svg" alt="SmartLink：请求走同步跳转，事件走异步统计" width="100%">
+# SmartLink
 
-**短链服务，但每一句结论都有实测数据。**
+短链服务。接收长 URL 并返回短码，访问短码返回 `302` 并记录一次访问；提供访问统计、MCP 只读工具和基于服务端统计事实的 AI 报告。
 
-长 URL → 短码 → `302` 跳转 → 异步统计落库；在此之上提供 MCP 只读工具与带证据引用的 AI 流量报告。
+## Requirements
 
+- JDK 21
+- Docker 与 Docker Compose
+- 4 GB 可用内存（应用、PostgreSQL、Redis、Kafka 同时运行）
 
-![Java](https://img.shields.io/badge/Java-21-orange?style=flat-square)
-![Spring Boot](https://img.shields.io/badge/Spring_Boot-4.1-6DB33F?style=flat-square)
-![Tests](https://img.shields.io/badge/tests-112_passing-brightgreen?style=flat-square)
-![Storage](https://img.shields.io/badge/PostgreSQL%20%7C%20Redis%20%7C%20Kafka-ready-4169E1?style=flat-square)
-![Compose](https://img.shields.io/badge/docker_compose-one_command-2496ED?style=flat-square)
-![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)
+## Getting started
 
-</div>
+```bash
+./mvnw -B -DskipTests package
+docker compose -f docker-compose.yml -f docker-compose.local.yml up -d
+bash scripts/seed.sh
+bash scripts/demo.sh
+```
 
----
+`seed.sh` 创建一条带 60 次访问的样例链接。`demo.sh` 依次请求创建、跳转、缺失短码、已删除链接和超配额，输出每次请求的状态码。
 
-## 这个项目在证明什么
+启动后提供三个入口：
 
-短链这个业务很小，但它刚好能装下后端最容易出问题的四件事。每一项都不是"实现了"，而是"测过了，数字在这"：
+| 地址 | 内容 |
+| --- | --- |
+| `http://localhost:8080/` | 演示页：注册、创建链接、跳转、查看统计 |
+| `http://localhost:8080/swagger-ui/index.html` | OpenAPI 文档 |
+| `http://localhost:8080/actuator/prometheus` | Prometheus 指标 |
 
-| | 结论 | 出处 |
-| --- | --- | --- |
-| **缓存** | 缺失短码的数据库查询 **88,916 → 0**；30 并发冷突发回源 **15 → 1**（波动 132.7% → 0%） | [RESULTS](benchmarks/RESULTS.md) |
-| **限流** | 400 并发档从 **392 → 5,734 req/s**（14.6×），P99 **2,998 → 123 ms** | [容量报告](docs/capacity-cloud.md) |
-| **一致性** | 258 万次跳转：事件行数 = 去重 `event_id` 数 = 累计计数 = **2,576,483**，消费积压 0 | [对账](docs/evidence/cloud-data-integrity.txt) |
-| **AI** | 数值由服务端算，模型只写叙述并引用证据 id；引用非法则整份作废、**事实保留** | [AI 证据](docs/evidence/ai-report-with-sql.txt) |
-
-## 架构
+## Architecture
 
 ```mermaid
 flowchart TD
     A["GET /abc123"] --> B["RedirectController"]
-    B --> C["UrlResolver<br/>形状校验 → 布隆 → 缓存"]
-    C -->|未命中| D["Redisson 单飞锁<br/>锁内二次查缓存"]
+    B --> C["UrlResolver<br/>格式校验 → 布隆过滤器 → 缓存"]
+    C -->|未命中| D["Redisson per-code 锁<br/>锁内再次读缓存"]
     D --> E[("PostgreSQL")]
-    D --> F[("Redis 缓存回填")]
+    D --> F[("Redis")]
     C -->|命中| G["302 Location"]
     E --> G
-    B -.异步，不阻塞跳转.-> H["有界队列<br/>满了丢弃并计数"]
+    B -.异步.-> H["有界队列"]
     H --> I[("Kafka")]
-    I --> J["ClickEventConsumer<br/>唯一键幂等 · 提交后 ACK"]
+    I --> J["ClickEventConsumer"]
     J --> E
 ```
 
-跳转只负责"尽快把人送走"，统计完全异步。这条边界决定了后面所有一致性设计。
+请求路径在返回 `302` 之前结束。访问事件写入进程内队列后由后台线程发送到 Kafka，统计写入的延迟不影响跳转响应时间。
 
-## 实测曲线
+## Cache
 
-两台云主机、同 VPC 内网（RTT 0.32 ms）、JMeter 阶梯加压，每档 60 秒。发压端自身上限 6.5–6.7k req/s，所以下图高位是**压力机的天花板**，不是服务端极限：
+读取顺序为短码格式校验、布隆过滤器、Redis、per-code 锁、PostgreSQL。缓存未命中时由 Redisson 锁决定哪个请求回源，取得锁后再次检查缓存；未取得锁的请求直接读数据库，且不回填缓存。删除操作使用同一把 per-code 锁覆盖数据库事务与缓存失效。
 
-| 吞吐 | P99 延迟 |
+Redis 不可用时，回源读取受每秒预算限制；预算耗尽返回 `503`，避免缓存故障转移为数据库故障。
+
+| 配置 | 默认值 | 说明 |
+| --- | --- | --- |
+| `app.cache.lock-wait` | `500ms` | 冷读等待锁的时间，超时后降级直读 |
+| `app.cache.lock-lease` | `2s` | 锁租约，进程退出后由租约释放 |
+| `app.cache.mutation-lock-wait` | `2s` | 删除等待锁的时间，超时返回错误 |
+| `app.cache.db-fallback-budget-per-second` | `300` | Redis 不可用时的每秒回源上限 |
+| `app.bloom.expected-insertions` | `200000` | 布隆过滤器容量 |
+| `app.bloom.false-positive-rate` | `0.01` | 误判率，误判时多一次数据库查询 |
+
+## Rate limiting
+
+| 档位 | 配额 |
+| --- | --- |
+| 匿名创建 | 5 / 分钟 / IP |
+| 已登录创建 | 30 / 分钟 / 用户 |
+| 跳转 | 100 / 分钟 / IP |
+| 登录 | 5 / 15 分钟 / IP |
+
+跳转档有两种实现，由 `app.rate-limit.redirect-strategy` 选择：
+
+- `bucket4j`：令牌桶，平滑突发，默认值。
+- `fixed-window`：Redis 单个 Lua 脚本完成计数与过期，一次网络往返。窗口边界会放行突发。
+
+创建档固定使用 Lua 固定窗口，保证配额在同一窗口内原子。
+
+## Click events
+
+跳转成功后写入进程内有界队列，后台线程按批发送。队列满时丢弃事件并累加丢弃计数，跳转仍返回 `302`。
+
+消费端按批写入数据库：`INSERT ... ON CONFLICT (event_id) DO NOTHING` 处理重复投递，`urls.click_count` 按本批实际插入的行数累加，两步在同一事务内；事务提交后才提交位点。单条消息违反约束时单独送入死信主题，同批其余消息正常写入。
+
+| 配置 | 默认值 | 说明 |
+| --- | --- | --- |
+| `app.event.topic` | `smartlink.url-clicks.v1` | 事件主题，死信主题为 `topic + ".DLT"` |
+| `app.event.queue-capacity` | `20000` | 进程内队列长度 |
+| `app.event.send-batch-size` | `200` | 单次发送批量 |
+
+## AI reports
+
+`POST /api/ai/analysis` 返回结构化报告。服务端先计算窗口统计与异常检测结果，生成 `facts` 与 `evidence`（带 `E1`、`E2` 等标识）；模型只接收问题与证据标识，输出叙述与引用。返回前校验结构：`summary` 非空、每条 `finding` 至少引用一个标识、所有引用必须由服务端产生。校验失败时 `status` 为 `INVALID_MODEL_OUTPUT`，叙述丢弃，`facts` 与 `evidence` 保留。
+
+模型调用运行在独立线程，超时后取消并返回 `MODEL_TIMEOUT`；并发由信号量限制，超出时返回 `MODEL_UNAVAILABLE`。工具调用通过 `ToolCallingManager` 驱动，最多 4 轮。
+
+## MCP server
+
+`/mcp` 暴露三个只读工具：`get_short_link`、`get_traffic_stats`、`detect_traffic_anomaly`。客户端使用与 REST 相同的 JWT，非所有者请求返回 `403`。
+
+## Configuration
+
+| 环境变量 | 说明 |
+| --- | --- |
+| `DB_NAME` / `DB_USERNAME` / `DB_PASSWORD` | PostgreSQL 连接信息 |
+| `JWT_SECRET` | 令牌签名密钥，至少 32 字节 |
+| `IP_HASH_PEPPER` | 客户端 IP 哈希加盐 |
+| `APP_BASE_URL` | 拼接短链时使用的对外地址 |
+| `REDIRECT_STRATEGY` | `bucket4j` 或 `fixed-window` |
+| `EVENT_TOPIC` | 事件主题 |
+| `OTLP_TRACES_ENDPOINT` | OTLP 接收端，默认指向 Compose 内的 Jaeger |
+| `AI_PROVIDER` | `none` 时使用离线脚本模型，不产生外部调用 |
+| `DEEPSEEK_API_KEY` | 仅当 `AI_PROVIDER=deepseek` 时需要 |
+
+## Benchmarks
+
+两台云主机，同 VPC 私有网络（ping 0.32 ms），JMeter 阶梯加压，每档 60 秒，跳转配额调高至可测量档位，其余机制保持开启。发压端自身在 6.5–6.7k req/s 饱和，图中高位为压力机上限制，不代表服务端容量。
+
+| 吞吐 | P99 |
 | :---: | :---: |
 | ![吞吐](docs/assets/chart-throughput.svg) | ![P99](docs/assets/chart-p99.svg) |
 
-曲线里真正值得看的是**令牌桶为什么会越压越慢**：Bucket4j 的 Lettuce 集成只有 CAS 代理，所有请求抢同一个 per-IP 桶，冲突即重试。150 并发时的线程栈显示 **197/202 个请求线程**停在 `LettuceBasedProxyManager.getFutureValue`，Redis `MONITOR` 数出**每个跳转 19.7 条命令**。换成一次原子 Lua 之后，同档位 392 → 5,734 req/s。
+400 并发档位，两种限流实现的对照：
 
-把应用限到 2 核，才测到服务端真正的拐点（2,136 req/s，约 1,070 每核）。缓存两项保护的对照：
+| 实现 | 吞吐 | P50 | P99 |
+| --- | --- | --- | --- |
+| `bucket4j`（令牌桶，CAS） | 392 req/s | 852 ms | 2,998 ms |
+| `fixed-window`（Lua） | 5,734 req/s | 65 ms | 123 ms |
+
+令牌桶在高并发下吞吐下降，原因是 Bucket4j 的 Lettuce 集成使用 compare-and-swap：所有请求读写同一个 per-IP 桶，冲突后重试。150 并发时的线程转储显示 202 个请求线程中有 197 个停在 `LettuceBasedProxyManager.getFutureValue`；Redis `MONITOR` 记录每个跳转约 19.7 条命令。改用原子 Lua 后，该档位吞吐提升 14.6 倍。
+
+应用容器限制为 2 核时，吞吐在 2,136 req/s 饱和，P50 从 9 ms 升至 194 ms，P99 从 83 ms 升至 291 ms。
+
+缓存两项保护的对照：
 
 | 保护前 / 后 |
 | :---: |
 | ![缓存](docs/assets/chart-cache.svg) |
 
-## 快速开始
-
-需要 JDK 21 与 Docker。
-
-```bash
-./mvnw -B -DskipTests package
-docker compose -f docker-compose.yml -f docker-compose.local.yml up -d
-bash scripts/seed.sh      # 造一个带 60 次点击的样例链接
-bash scripts/demo.sh      # 依次演示 201 / 302 / 404 / 410 / 429
-```
-
-打开 **http://localhost:8080/** 有一个单页演示台：注册 → 创建 → 点「打开」走真实 302 → 看统计柱状图，页面底部逐条打印请求与状态码。
-
-| 入口 | 地址 |
-| --- | --- |
-| 演示台 | `/` |
-| 接口文档 | `/swagger-ui/index.html` |
-| 指标 | `/actuator/prometheus` |
-
-## 主要机制
-
-| 问题 | 做法 | 关键点 |
+| 场景 | 基线 | 开启保护 |
 | --- | --- | --- |
-| 缓存穿透 | 布隆过滤器前置 | "说没有一定没有，说有不一定有"；误判只多查一次库 |
-| 缓存击穿 | Redisson per-code 单飞锁 | 锁内二次查缓存；等不到锁则降级直读、**不回填**（避免覆盖新值） |
-| Redis 整体故障 | 有界回源预算（默认 300/秒） | 预算耗尽返回 `503`，不让缓存故障放大成数据库故障 |
-| 分布式限流 | 令牌桶 / 原子 Lua 固定窗口（可切换） | 一次 `EVALSHA` 完成 `INCR + PEXPIRE + PTTL`，key 带窗口起点 |
-| 异步统计 | 有界队列 + Kafka + 唯一键幂等 | 提交后 ACK；坏消息逐条隔离进 DLT，不连累同批合法数据 |
-| AI 报告 | 服务端算 `facts`/`evidence` | 模型只写叙述、只引用证据 id；超时或非法输出都保留事实 |
-| MCP | 3 个只读工具 + JWT | 与报告接口共享业务能力，但调用者是外部 Agent |
+| 缺失短码，10 并发 30 秒 | 88,916 次数据库查询 | 0 |
+| 热点冷突发，30 并发 2 秒 | 15 次回源（轮次波动 132.7%） | 1 次（波动 0%） |
 
-## 测试
+完整数据见 [docs/capacity-cloud.md](docs/capacity-cloud.md) 与 [docs/evidence/](docs/evidence/)。
+
+## Testing
 
 ```bash
-./mvnw -B verify     # 112 tests, 0 failures
+./mvnw -B verify
 ```
 
-20 个测试类，其中 11 个用 Testcontainers 起真实 PostgreSQL / Redis / Kafka——包括真实 Broker 的投递、同 `event_id` 重投去重、毒消息逐条隔离。
+112 个测试，20 个测试类，其中 11 个使用 Testcontainers 启动真实 PostgreSQL、Redis 与 Kafka。覆盖缓存一致性（含删除与冷读交错）、限流并发原子性、固定窗口的窗口过期与跨实例共享、真实 Broker 的重复投递与死信隔离、AI 输出校验的四类失败。
 
-## 目录
+## Project layout
 
 ```
 src/main/java/io/github/simmonsep/smartlink/
-  controller/   跳转、创建、统计、鉴权
-  service/      业务编排、缓存读取、窗口统计
-  cache/        有界回源预算、per-code 锁
-  bloom/        布隆过滤器
-  ratelimit/    过滤器、令牌桶、原子 Lua 固定窗口
-  event/        有界队列、消费者、Kafka 配置
   ai/           模型网关、工具、报告契约
-  mcp/          MCP 工具暴露
-docs/           架构、演示、容量实验、原始证据
-benchmarks/     压测脚本与结论（含云端原始样本）
+  bloom/        布隆过滤器
+  cache/        回源预算、per-code 锁
+  config/       安全、Redis、Kafka、限流配置
+  controller/   跳转、创建、统计、鉴权
+  event/        队列、消费者、Kafka 配置
+  mcp/          MCP 工具
+  ratelimit/    过滤器、令牌桶、固定窗口
+  service/      业务编排、缓存读取、窗口统计
+docs/
+  assets/       README 图表与生成脚本
+  evidence/     实验与对账的原始记录
+benchmarks/     压测脚本、结论与云端样本
 ```
 
-## 文档
+## Documentation
 
 | 文档 | 内容 |
 | --- | --- |
-| [architecture.md](docs/architecture.md) | 模块关系、数据口径、故障边界、关键取舍 |
-| [capacity-cloud.md](docs/capacity-cloud.md) | 双机压测全过程：环境、瓶颈定位、三条曲线、边界 |
-| [demo.md](docs/demo.md) | 逐个场景的复现步骤与真实输出 |
-| [interview.md](docs/interview.md) | 每个机制为什么这么实现 |
-| [docs/evidence/](docs/evidence/) | 故障实验、对账、执行计划、JFR、trace 原始记录 |
-| [benchmarks/RESULTS.md](benchmarks/RESULTS.md) | 缓存三场景对照（每配置 3 轮，含开关生效断言） |
-| [docs/assets/gen-figures.py](docs/assets/gen-figures.py) | 本页所有图表由脚本从实验数据生成，改数据重跑即可 |
+| [docs/architecture.md](docs/architecture.md) | 模块关系、数据口径、故障边界、设计取舍 |
+| [docs/capacity-cloud.md](docs/capacity-cloud.md) | 容量实验的环境、定位过程与三条曲线 |
+| [docs/demo.md](docs/demo.md) | 各场景的复现步骤与输出 |
+| [docs/interview.md](docs/interview.md) | 各机制的实现说明 |
+| [benchmarks/RESULTS.md](benchmarks/RESULTS.md) | 缓存三场景对照，每配置 3 轮 |
+| [docs/evidence/](docs/evidence/) | 故障实验、对账、执行计划、JFR、trace |
 
-> 三轮本地压测的逐次原始数据约 500 MB，未随仓库发布；结论与复现方式都在 RESULTS.md。
+三轮本地压测的逐次原始数据约 500 MB，未包含在仓库内，结论与复现方式见 `benchmarks/RESULTS.md`。
 
-## 设计取舍
-
-- **统计是最终一致的**：跳转只入队、不等 Broker 确认，队列满则丢弃并计数。会**少记**（队列满、进程被杀、Broker 确认前退出），但不会**假记**（唯一键 + 按实际插入行数累加）。
-- **限流保留两种实现**：令牌桶平滑突发，固定窗口边界会放行突发。默认令牌桶，配置切换。
-- **AI 不保证结论正确**，只保证数值可验证、引用受约束：模型引用未下发的证据 id 就整份作废，但 `facts` 与 `evidence` 始终返回。
-- **窗口聚合的函数索引只服务 HOUR 粒度**，DAY 仍会排序。
-
-## 许可
+## License
 
 MIT，见 [LICENSE](LICENSE)。
