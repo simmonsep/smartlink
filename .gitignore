@@ -38,8 +38,12 @@ build/
 ### Claude Code ###
 .claude/settings.local.json
 
-# 本地临时输出
+# ������ʱ���
 ai-out.json
+/benchmarks/raw/
+/benchmarks/cloud/diagnostics/
+/benchmarks/cloud/results*/report-*/
+/benchmarks/cloud/results*/*.jtl.gz
 
 # node tooling
 node_modules/
