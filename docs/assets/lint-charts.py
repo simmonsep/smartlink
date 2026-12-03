@@ -72,5 +72,5 @@ def lint(path):
         print("   OK：无越界、无重叠")
 
 
-for name in ("chart-throughput.svg", "chart-p99.svg", "chart-cache.svg"):
+for name in ("hero.svg", "chart-throughput.svg", "chart-p99.svg", "chart-cache.svg"):
     lint(ASSETS / name)

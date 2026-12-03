@@ -1,10 +1,11 @@
 <div align="center">
 
-# SmartLink
+<img src="docs/assets/hero.svg" alt="SmartLink：请求走同步跳转，事件走异步统计" width="100%">
 
 **短链服务，但每一句结论都有实测数据。**
 
 长 URL → 短码 → `302` 跳转 → 异步统计落库；在此之上提供 MCP 只读工具与带证据引用的 AI 流量报告。
+
 
 ![Java](https://img.shields.io/badge/Java-21-orange?style=flat-square)
 ![Spring Boot](https://img.shields.io/badge/Spring_Boot-4.1-6DB33F?style=flat-square)
@@ -128,6 +129,7 @@ benchmarks/     压测脚本与结论（含云端原始样本）
 | [interview.md](docs/interview.md) | 每个机制为什么这么实现 |
 | [docs/evidence/](docs/evidence/) | 故障实验、对账、执行计划、JFR、trace 原始记录 |
 | [benchmarks/RESULTS.md](benchmarks/RESULTS.md) | 缓存三场景对照（每配置 3 轮，含开关生效断言） |
+| [docs/assets/gen-figures.py](docs/assets/gen-figures.py) | 本页所有图表由脚本从实验数据生成，改数据重跑即可 |
 
 > 三轮本地压测的逐次原始数据约 500 MB，未随仓库发布；结论与复现方式都在 RESULTS.md。
 
