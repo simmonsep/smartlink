@@ -38,7 +38,7 @@ build/
 ### Claude Code ###
 .claude/settings.local.json
 
-# ������ʱ���
+# 本地临时输出
 ai-out.json
 /benchmarks/raw/
 /benchmarks/cloud/diagnostics/
